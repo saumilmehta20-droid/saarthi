@@ -1,0 +1,351 @@
+import { getInstitution } from './data.js';
+import {
+  currentStudent,
+  assignmentsForClass,
+  classById,
+  questionsOf,
+  sessionsForClass,
+  subjectsForClass,
+} from './store.js';
+import {
+  icon,
+  esc,
+  subjectTag,
+  bar,
+  tone,
+  timeAgo,
+  greeting,
+  firstName,
+  emptyState,
+  pageHead,
+  sessionDateLabel,
+} from './shared.js';
+
+function assignmentCard(state, student, a) {
+  const done = a.attempts?.[student.id];
+  const dueCls = a.due === 'Today' ? 'tag-warn' : a.due === 'Tomorrow' ? 'tag-info' : 'tag-neutral';
+  return `<article class="card assignment-card">
+    <div class="row between">
+      ${subjectTag(a.subject)}
+      <span class="tag ${dueCls}">Due ${esc(a.due)}</span>
+    </div>
+    <div>
+      <h3>${esc(a.title)}</h3>
+      <p class="meta">${a.questionIds.length} questions · ${esc(classById(state, a.classId)?.name || '')} · by ${esc(a.assignedBy)}</p>
+    </div>
+    ${done ? `<div class="done-line">${icon('checkCircle', 15)} Scored ${done.score}/${done.total} · ${done.pct}%</div>` : ''}
+    <button type="button" class="btn ${done ? 'btn-soft' : 'btn-primary'} btn-block" data-action="start-assignment" data-id="${a.id}">
+      ${icon(done ? 'refresh' : 'book', 17)} ${done ? 'Practice again' : 'Start practice'}
+    </button>
+  </article>`;
+}
+
+export function renderStudentHome(state) {
+  const student = currentStudent(state);
+  const inst = getInstitution(state.institutionType);
+  const word = inst.teacherWord.toLowerCase();
+  const cls = classById(state, student.classId);
+  const all = assignmentsForClass(state, student.classId);
+  const pending = all.filter((a) => !a.attempts?.[student.id]);
+  const done = all.filter((a) => a.attempts?.[student.id]);
+  const shown = [...pending, ...done].slice(0, 3);
+  const waiting = state.doubts.filter((d) => d.studentId === student.id && d.status === 'open').length;
+  const next = sessionsForClass(state, student.classId)[0];
+
+  return `
+  <section class="hero">
+    <div class="row between gap8">
+      <div>
+        <p class="hero-eyebrow">${greeting()},</p>
+        <h2 class="hero-name">${esc(firstName(student.name))}</h2>
+      </div>
+      <span class="streak-chip">${icon('flame', 15)} ${student.streak}-day streak</span>
+    </div>
+    <p class="hero-sub">${esc(cls?.name || inst.name)} · Roll no. ${student.roll}</p>
+    <div class="hero-stats">
+      <div><strong>${student.accuracy}%</strong><span>Accuracy</span></div>
+      <div><strong>${student.solved}</strong><span>Solved</span></div>
+      <div><strong>${student.xp}</strong><span>XP</span></div>
+    </div>
+  </section>
+
+  <div class="section-head">
+    <h2 class="section-title">Practice for you</h2>
+    <button type="button" class="text-btn" data-action="go-tab" data-tab="practice">View all ${icon('chevronRight', 14)}</button>
+  </div>
+  ${shown.length
+    ? shown.map((a) => assignmentCard(state, student, a)).join('')
+    : emptyState('book', 'No practice yet', `Your ${word} has not assigned anything. Check back soon.`)}
+
+  ${next ? `<section class="card session-next">
+    <div class="row between gap8">
+      <span class="session-label">${icon('video', 15)} Next doubt session</span>
+      <span class="tag tag-info">${esc(sessionDateLabel(next.at))}</span>
+    </div>
+    <h3>${esc(next.topic)}</h3>
+    <p class="meta">${esc(next.subject)} · with ${esc(next.teacher)} · ${next.duration} min</p>
+    <div class="row gap8">
+      <button type="button" class="btn btn-primary btn-sm grow" data-action="open-meet" data-id="${esc(next.id)}">${icon('video', 15)} Join with Google Meet</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="go-tab" data-tab="sessions">All sessions</button>
+    </div>
+  </section>` : ''}
+
+  <section class="card doubt-banner">
+    <div class="row gap12">
+      <span class="banner-ic">${icon('spark', 22)}</span>
+      <div class="grow">
+        <strong>Stuck on a doubt?</strong>
+        <p>Ask Saarthi AI for step-by-step help, or send it to your ${word}.</p>
+      </div>
+    </div>
+    <div class="banner-actions">
+      <button type="button" class="btn btn-primary grow" data-action="open-ai">${icon('spark', 17)} Ask AI now</button>
+      <button type="button" class="btn btn-ghost grow" data-action="open-ask">${icon('plus', 17)} Ask ${esc(word)}${waiting ? ` · ${waiting}` : ''}</button>
+    </div>
+  </section>`;
+}
+
+export function renderStudentPractice(state) {
+  const student = currentStudent(state);
+  const word = getInstitution(state.institutionType).teacherWord.toLowerCase();
+  const list = assignmentsForClass(state, student.classId);
+  const completed = list.filter((a) => a.attempts?.[student.id]).length;
+  const sorted = [...list].sort(
+    (a, b) => Number(Boolean(a.attempts?.[student.id])) - Number(Boolean(b.attempts?.[student.id])),
+  );
+  return `${pageHead('Practice', `${list.length} practice sets · ${completed} completed`)}
+  ${sorted.length
+    ? `<div class="stack">${sorted.map((a) => assignmentCard(state, student, a)).join('')}</div>`
+    : emptyState('book', 'Nothing assigned yet', `Your ${word} will assign practice sets here.`)}`;
+}
+
+function doubtCard(state, d) {
+  const word = getInstitution(state.institutionType).teacherWord.toLowerCase();
+  const teacher = d.teacher || (d.answeredBy || `Your ${word}`);
+  return `<article class="card doubt-card">
+    <div class="row between">
+      <div class="row gap6 wrap">${subjectTag(d.subject)}${d.source === 'ai' ? `<span class="tag tag-info">${icon('spark', 11)} Anonymous · Saarthi AI</span>` : ''}</div>
+      <span class="time">${icon('clock', 13)} ${timeAgo(d.createdAt)}</span>
+    </div>
+    <p class="doubt-text">${esc(d.text)}</p>
+    ${d.status === 'answered'
+      ? `<div class="answer-box">
+          <div class="answer-head">${icon('checkCircle', 15)} ${esc(d.answeredBy || teacher)} replied ${timeAgo(d.answeredAt)}</div>
+          <p>${esc(d.answer)}</p>
+        </div>`
+      : `<div class="waiting"><span class="dot"></span> Waiting for ${esc(teacher)}'s reply</div>`}
+  </article>`;
+}
+
+function sessionCard(state, session) {
+  const cls = classById(state, session.classId);
+  return `<article class="card session-card">
+    <div class="row between gap8">
+      <div class="row gap6 wrap">${subjectTag(session.subject)}<span class="tag tag-neutral">${esc(cls?.short || '')}</span></div>
+      <span class="session-when">${icon('calendar', 13)} ${esc(sessionDateLabel(session.at))}</span>
+    </div>
+    <h3>${esc(session.topic)}</h3>
+    <p class="meta">${icon('user', 13)} ${esc(session.teacher)} · ${session.duration} min${session.createdByRole === 'student' ? ' · requested by you' : ''}</p>
+    ${session.note ? `<p class="session-note">${esc(session.note)}</p>` : ''}
+    <div class="row gap8">
+      <button type="button" class="btn btn-primary btn-sm grow" data-action="open-meet" data-id="${esc(session.id)}">${icon('video', 15)} Join with Google Meet</button>
+      ${session.createdByRole === 'student' ? `<button type="button" class="btn btn-ghost btn-sm" data-action="cancel-session" data-id="${esc(session.id)}">${icon('x', 15)} Cancel</button>` : ''}
+    </div>
+  </article>`;
+}
+
+export function renderStudentSessions(state) {
+  const student = currentStudent(state);
+  const inst = getInstitution(state.institutionType);
+  const word = inst.teacherWord.toLowerCase();
+  const cls = classById(state, student.classId);
+  const list = sessionsForClass(state, student.classId);
+  return `${pageHead(
+    'Doubt sessions',
+    `Live doubt-clearing with your ${word} on Google Meet.`,
+    `<button type="button" class="btn btn-primary btn-sm" data-action="open-session">${icon('plus', 16)} Request session</button>`,
+  )}
+  ${list.length
+    ? `<div class="stack">${list.map((s) => sessionCard(state, s)).join('')}</div>`
+    : emptyState('video', 'No sessions yet', `Request a doubt session and a Google Meet link is created instantly for ${cls?.name || ''}.`)}`;
+}
+
+export function renderStudentDoubts(state) {
+  const student = currentStudent(state);
+  const inst = getInstitution(state.institutionType);
+  const word = inst.teacherWord.toLowerCase();
+  const mine = state.doubts.filter((d) => d.studentId === student.id).sort((a, b) => b.createdAt - a.createdAt);
+  return `${pageHead(
+    'My doubts',
+    `Replies from your ${word} appear here.`,
+    `<button type="button" class="btn btn-primary btn-sm" data-action="open-ask">${icon('plus', 16)} Ask</button>`,
+  )}
+  <section class="card ai-banner">
+    <div class="row gap12">
+      <span class="banner-ic accent">${icon('spark', 22)}</span>
+      <div class="grow">
+        <strong>Saarthi AI · step by step</strong>
+        <p>Get guided hints in English, Hinglish, Hindi or Gujarati from your ${word}'s notes. Still stuck? Send it anonymously.</p>
+      </div>
+    </div>
+    <button type="button" class="btn btn-primary btn-block" data-action="open-ai">${icon('spark', 17)} Start chat</button>
+  </section>
+  ${mine.length
+    ? `<div class="stack">${mine.map((d) => doubtCard(state, d)).join('')}</div>`
+    : emptyState('help', 'No doubts yet', `Ask your first doubt and your ${word} will reply here.`)}`;
+}
+
+function attemptRow(a) {
+  const level = tone(a.pct, 80, 60);
+  return `<article class="card attempt-row">
+    <div class="grow">
+      <strong class="attempt-title">${esc(a.title)}</strong>
+      <p class="meta">${esc(a.subject)} · ${timeAgo(a.at)}</p>
+    </div>
+    <span class="score-pill ${level}">${a.score}/${a.total}</span>
+  </article>`;
+}
+
+export function renderStudentProgress(state) {
+  const student = currentStudent(state);
+  const subjects = subjectsForClass(state, student.classId).map((s) => s.name);
+  const mine = state.attempts.filter((a) => a.studentId === student.id);
+  const history = [...mine].sort((a, b) => b.at - a.at);
+  const weak = [...new Set(mine.flatMap((a) => a.weakTopics || []))];
+
+  return `${pageHead('Progress', 'Your accuracy, mastery and practice history.')}
+  <section class="card">
+    <h3 class="card-title">Subject mastery</h3>
+    <div class="stack gap14" style="margin-top:12px">
+      ${subjects.map((subject) => {
+        const pct = student.mastery[subject] ?? 0;
+        return `<div>
+          <div class="row between meter-head"><span class="meter-name">${esc(subject)}</span><strong class="meter-value">${pct}%</strong></div>
+          ${bar(pct, tone(pct, 80, 60))}
+        </div>`;
+      }).join('')}
+    </div>
+  </section>
+
+  <section class="card">
+    <h3 class="card-title">Weak topics to revise</h3>
+    ${weak.length
+      ? `<div class="row wrap gap6" style="margin-top:10px">${weak.map((t) => `<span class="tag tag-danger">${esc(t)}</span>`).join('')}</div>`
+      : `<p class="muted small" style="margin-top:8px">No weak topics yet. Every answer so far was correct.</p>`}
+  </section>
+
+  <div class="section-head">
+    <h2 class="section-title">Practice history</h2>
+    <span class="muted small">${history.length} attempt${history.length === 1 ? '' : 's'}</span>
+  </div>
+  ${history.length
+    ? `<div class="stack">${history.map(attemptRow).join('')}</div>`
+    : emptyState('chart', 'No attempts yet', 'Finish a practice set to see your history here.')}`;
+}
+
+export function renderQuiz(state, ui) {
+  const quiz = ui.quiz;
+  const word = getInstitution(state.institutionType).teacherWord.toLowerCase();
+  const assignment = state.assignments.find((a) => a.id === quiz.assignmentId);
+  if (!assignment) return emptyState('book', 'Practice not found', `It may have been removed by your ${word}.`);
+  const questions = questionsOf(assignment);
+  if (quiz.result) return renderResult(state, assignment, quiz.result);
+
+  const index = quiz.index;
+  const q = questions[index];
+  const chosen = quiz.selected[index];
+  const locked = chosen !== undefined;
+  const isLast = index === questions.length - 1;
+  const progress = Math.round(((index + (locked ? 1 : 0)) / questions.length) * 100);
+  const correct = locked && chosen === q.answer;
+
+  const options = q.options.map((opt, i) => {
+    let cls = '';
+    let mark = '';
+    if (locked) {
+      if (i === q.answer) {
+        cls = 'correct';
+        mark = icon('checkCircle', 18);
+      } else if (i === chosen) {
+        cls = 'wrong';
+        mark = icon('xCircle', 18);
+      } else {
+        cls = 'faded';
+      }
+    }
+    return `<button type="button" class="option ${cls}" data-action="quiz-select" data-index="${i}" ${locked ? 'disabled' : ''}>
+      <span class="option-letter">${'ABCD'[i] || i + 1}</span>
+      <span class="option-text">${esc(opt)}</span>
+      ${mark ? `<span class="option-mark">${mark}</span>` : ''}
+    </button>`;
+  }).join('');
+
+  return `
+  <div class="quiz-top">
+    <button type="button" class="icon-btn" data-action="quiz-exit" aria-label="Exit practice">${icon('arrowLeft', 20)}</button>
+    <div class="grow">
+      <div class="quiz-progress-text">Question ${index + 1} of ${questions.length}</div>
+      <div class="quiz-title">${esc(assignment.title)}</div>
+    </div>
+    ${subjectTag(q.subject)}
+  </div>
+  ${bar(progress)}
+  <article class="card quiz-card">
+    <span class="tag tag-neutral">${esc(q.topic)}</span>
+    <h2 class="q-text">${esc(q.q)}</h2>
+    <div class="options">${options}</div>
+  </article>
+  ${locked
+    ? `<div class="explain ${correct ? 'ok' : 'bad'}">
+        <div class="explain-head">${icon(correct ? 'checkCircle' : 'xCircle', 18)} <strong>${correct ? 'Correct!' : 'Not quite'}</strong></div>
+        ${correct ? '' : `<p class="explain-correct">Correct answer: <strong>${esc(q.options[q.answer])}</strong></p>`}
+        <p>${esc(q.explanation)}</p>
+      </div>
+      <button type="button" class="btn btn-primary btn-block" data-action="quiz-next">
+        ${isLast ? 'See results' : 'Next question'} ${icon('chevronRight', 18)}
+      </button>`
+    : ''}`;
+}
+
+function renderResult(state, assignment, res) {
+  const inst = getInstitution(state.institutionType);
+  const { score, total, pct, weakTopics, xpGained, questions, answers, streakGrew } = res;
+  const headline = pct === 100 ? 'Perfect score!' : pct >= 80 ? 'Great work!' : pct >= 60 ? 'Good effort!' : 'Keep practising';
+  const list = questions.map((q, i) => {
+    const ok = answers[i] === q.answer;
+    return `<div class="result-row">
+      <span class="result-mark ${ok ? 'ok' : 'bad'}">${icon(ok ? 'check' : 'x', 14)}</span>
+      <span class="grow result-q">${esc(q.q)}</span>
+    </div>`;
+  }).join('');
+
+  return `
+  <div class="quiz-top">
+    <button type="button" class="icon-btn" data-action="quiz-exit" aria-label="Close results">${icon('x', 20)}</button>
+    <div class="grow">
+      <div class="quiz-progress-text">Practice complete</div>
+      <div class="quiz-title">${esc(assignment.title)}</div>
+    </div>
+  </div>
+  <article class="card result-card">
+    <div class="score-ring" style="--p:${pct}">
+      <div class="score-inner"><strong>${score}/${total}</strong><span>${pct}%</span></div>
+    </div>
+    <h2 class="result-headline">${headline}</h2>
+    <p class="muted center small">+${xpGained} XP${streakGrew ? ' · Streak extended!' : ''}</p>
+    ${weakTopics.length
+      ? `<div class="focus-box">
+          <span class="focus-label">${icon('alert', 15)} Focus next</span>
+          <div class="row wrap gap6">${weakTopics.map((t) => `<span class="tag tag-danger">${esc(t)}</span>`).join('')}</div>
+        </div>`
+      : `<div class="focus-box ok-box">
+          <span class="focus-label ok">${icon('checkCircle', 15)} All correct</span>
+          <p class="small">You have mastered this set. Try a mixed revision next.</p>
+        </div>`}
+    ${pct < 60
+      ? `<p class="teacher-note">${icon('user', 15)} ${esc(inst.teacher.name)} can see this result and will follow up.</p>`
+      : ''}
+    <div class="result-list">${list}</div>
+    <button type="button" class="btn btn-primary btn-block" data-action="quiz-done">Back to home</button>
+  </article>`;
+}
