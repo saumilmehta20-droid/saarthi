@@ -8,6 +8,7 @@ export const AI_LANGS = [
 export const AI_STRINGS = {
   en: {
     welcome: "Hi! I'm Saarthi AI. No question is too small here — I'll guide you step by step using your teacher's notes, and I won't just hand over an answer.",
+    thinking: 'Thinking...',
     placeholder: 'Type your question — any language works',
     stepLabel: (i, n) => `Step ${i} of ${n}`,
     validate: "That's a very common point of confusion — let's break it down from scratch.",
@@ -39,6 +40,7 @@ export const AI_STRINGS = {
   },
   hg: {
     welcome: 'Hi! Main Saarthi AI hoon. Yahan koi bhi sawaal chhota nahi hota — main tumhare teacher ke notes se step by step samjhaunga, seedha answer nahi dunga.',
+    thinking: 'Soch raha hoon...',
     placeholder: 'Apna sawaal likho — kisi bhi language mein',
     stepLabel: (i, n) => `Step ${i} / ${n}`,
     validate: 'Yeh bahut common confusion hai — chalo shuru se samajhte hain.',
@@ -70,6 +72,7 @@ export const AI_STRINGS = {
   },
   hi: {
     welcome: 'नमस्ते! मैं Saarthi AI हूँ। यहाँ कोई भी सवाल छोटा नहीं होता — मैं आपके शिक्षक के नोट्स से एक-एक कदम समझाऊँगा, सीधा जवाब नहीं दूँगा।',
+    thinking: 'सोच रहा हूँ...',
     placeholder: 'अपना सवाल लिखें — किसी भी भाषा में',
     stepLabel: (i, n) => `कदम ${i} / ${n}`,
     validate: 'यह बहुत आम उलझन है — चलिए शुरू से समझते हैं।',
@@ -101,6 +104,7 @@ export const AI_STRINGS = {
   },
   gu: {
     welcome: 'નમસ્તે! હું Saarthi AI છું. અહીં કોઈ પણ સવાલ નાનો નથી હોતો — હું તમારા શિક્ષકની નોંધોમાંથી એક-એક પગલું સમજાવીશ, સીધો જવાબ નહીં આપું.',
+    thinking: 'વિચારી રહ્યો છું...',
     placeholder: 'તમારો સવાલ લખો — કોઈ પણ ભાષામાં',
     stepLabel: (i, n) => `પગલું ${i} / ${n}`,
     validate: 'આ ખૂબ સામાન્ય ગૂંચ છે — ચાલો શરૂઆતથી સમજીએ.',
@@ -500,14 +504,15 @@ export function findGrounding(notes, concept) {
 
 export function escalationSummary(uiAi) {
   const concept = uiAi.conceptKey ? findConcept(uiAi.conceptKey) : null;
+  const topic = concept ? concept.topic : (uiAi.lesson && uiAi.lesson.topic ? uiAi.lesson.topic : null);
   const lastUser = [...uiAi.messages].reverse().find((m) => m.role === 'user');
   const asked = lastUser ? lastUser.text : 'a doubt';
   const hints = uiAi.messages.filter((m) => m.role === 'bot' && (m.kind === 'hint' || m.kind === 'retry')).length;
-  if (!concept) {
+  if (!topic) {
     return { text: `Saarthi AI chat summary — student asked: "${asked}". AI was not confident about this topic and could not find it in the teacher's notes. Please reply here.`, topic: 'General' };
   }
   return {
-    text: `Saarthi AI chat summary — topic: ${concept.topic}. Student asked: "${asked}". Tried ${hints} guided step${hints === 1 ? '' : 's'} and is still stuck. Please reply here.`,
-    topic: concept.topic,
+    text: `Saarthi AI chat summary — topic: ${topic}. Student asked: "${asked}". Tried ${hints} guided step${hints === 1 ? '' : 's'} and is still stuck. Please reply here.`,
+    topic,
   };
 }

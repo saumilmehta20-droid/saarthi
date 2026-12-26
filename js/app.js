@@ -665,11 +665,35 @@ function newAiState() {
     messages: [],
     status: 'idle',
     conceptKey: null,
+    lesson: null,
     stepIndex: 0,
     misses: 0,
     escalated: false,
     escalateTeacher: null,
   };
+}
+
+async function askGemini(payload) {
+  try {
+    const response = await fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (!data || !data.ok || !data.lesson || typeof data.lesson !== 'object') return null;
+    return data.lesson;
+  } catch {
+    return null;
+  }
+}
+
+function aiSourceFromLesson(source, str) {
+  if (source && source.title) {
+    return `<div class="ai-source">${icon('fileText', 13)}<span>${esc(str.grounded(source.title, source.by || ''))}</span></div>`;
+  }
+  return `<div class="ai-source warn">${icon('shield', 13)}<span>${esc(str.notGrounded)}</span><span class="tag tag-warn">${esc(str.verifyTag)}</span></div>`;
 }
 
 function aiResolve(ai) {
@@ -693,22 +717,24 @@ function aiSourceHtml(concept, str) {
 function aiBotHtml(m, ai, str, resolved) {
   const head = `<div class="ai-who">${icon('spark', 14)} ${esc(str.aiName)}</div>`;
   if (m.kind === 'hint' || m.kind === 'retry') {
-    const concept = findConcept(m.conceptKey);
-    if (!concept) return '';
+    const concept = m.conceptKey ? findConcept(m.conceptKey) : null;
+    const text = m.text || (concept ? (m.kind === 'retry' ? conceptRetry(concept, ai.lang) : conceptStep(concept, ai.lang, m.stepIndex)) : '');
+    if (!text) return '';
+    const sourceHtml = m.source ? aiSourceFromLesson(m.source, str) : (concept ? aiSourceHtml(concept, str) : aiSourceFromLesson(null, str));
     if (m.kind === 'retry') {
       return `<div class="ai-msg bot" data-kind="retry">${head}
         <p class="ai-lead">${esc(str.retryLead)}</p>
-        <p>${esc(conceptRetry(concept, ai.lang))}</p>
-        ${aiSourceHtml(concept, str)}
+        <p>${esc(text)}</p>
+        ${sourceHtml}
         <p class="ai-prompt">${esc(str.stepPrompt)}</p>
       </div>`;
     }
-    const total = conceptStepCount(concept);
+    const total = m.total || (concept ? conceptStepCount(concept) : 1);
     return `<div class="ai-msg bot" data-kind="hint">${head}
       ${m.stepIndex === 0 ? `<p class="ai-lead">${esc(str.validate)}</p>` : ''}
       <span class="ai-step-label">${esc(str.stepLabel(m.stepIndex + 1, total))}</span>
-      <p>${esc(conceptStep(concept, ai.lang, m.stepIndex))}</p>
-      ${aiSourceHtml(concept, str)}
+      <p>${esc(text)}</p>
+      ${sourceHtml}
       <p class="ai-prompt">${esc(str.stepPrompt)}</p>
     </div>`;
   }
@@ -729,9 +755,10 @@ function aiBotHtml(m, ai, str, resolved) {
 
 function aiControlsHtml(ai, str) {
   if (ai.status !== 'await') return '';
-  const concept = findConcept(ai.conceptKey);
-  if (!concept) return '';
-  const last = ai.stepIndex >= conceptStepCount(concept) - 1;
+  const concept = ai.conceptKey ? findConcept(ai.conceptKey) : null;
+  const total = ai.lesson ? ai.lesson.steps.length : (concept ? conceptStepCount(concept) : 0);
+  if (!total) return '';
+  const last = ai.stepIndex >= total - 1;
   return `<div class="ai-controls">
     <button type="button" class="btn btn-primary btn-sm" data-action="ai-next">${icon('check', 15)} ${esc(last ? str.yesDone : str.yesNext)}</button>
     <button type="button" class="btn btn-ghost btn-sm" data-action="ai-retry">${icon('refresh', 15)} ${esc(str.notQuite)}</button>
@@ -760,12 +787,16 @@ function aiSheetHtml() {
   const student = currentStudent(state);
   const subjects = subjectsForClass(state, student.classId);
   const filled = ai.messages.length > 0;
+  const busy = ai.status === 'thinking';
   const resolved = aiResolve(ai);
   const thread = [`<div class="ai-msg bot welcome"><div class="ai-who">${icon('spark', 14)} ${esc(str.aiName)}</div><p>${esc(str.welcome)}</p></div>`];
   ai.messages.forEach((m) => {
     if (m.role === 'user') thread.push(`<div class="ai-msg user"><p>${esc(m.text)}</p></div>`);
     else thread.push(aiBotHtml(m, ai, str, resolved));
   });
+  if (busy) {
+    thread.push(`<div class="ai-msg bot thinking" data-kind="thinking"><div class="ai-who">${icon('spark', 14)} ${esc(str.aiName)}</div><p class="ai-lead">${esc(str.thinking)}</p></div>`);
+  }
   const suggest = !filled
     ? `<div class="ai-suggest">${(AI_SUGGESTIONS[state.institutionType] || []).map((q) => `<button type="button" class="chip" data-action="ai-suggest" data-text="${esc(q)}">${esc(q)}</button>`).join('')}</div>`
     : '';
@@ -796,88 +827,180 @@ function aiSheetHtml() {
     ${aiControlsHtml(ai, str)}
     ${aiEscalateHtml(ai, resolved, str)}
     <form id="ai-form" class="ai-form" novalidate>
-      <input type="text" name="text" placeholder="${esc(str.placeholder)}" autocomplete="off" aria-label="${esc(str.placeholder)}">
-      <button type="submit" class="btn btn-primary btn-send" aria-label="Send">${icon('send', 17)}</button>
+      <input type="text" name="text" placeholder="${esc(str.placeholder)}" autocomplete="off" aria-label="${esc(str.placeholder)}" ${busy ? 'disabled' : ''}>
+      <button type="submit" class="btn btn-primary btn-send" aria-label="Send" ${busy ? 'disabled' : ''}>${icon('send', 17)}</button>
     </form>
   </div>`;
 }
 
-function aiAsk(text) {
+async function aiAsk(text) {
   const ai = ui.ai;
-  if (!ai) return;
+  if (!ai || ai.status === 'thinking') return;
   const clean = String(text || '').trim().replace(/\s+/g, ' ');
   if (!clean) return;
   const student = currentStudent(state);
+  const cls = classById(state, student.classId);
   ai.messages.push({ role: 'user', text: clean });
   ai.misses = 0;
   ai.escalated = false;
   ai.escalateTeacher = null;
+  ai.conceptKey = null;
+  ai.lesson = null;
   if (guardrailHit(clean)) {
     ai.messages.push({ role: 'bot', kind: 'guard' });
     ai.status = 'guard';
-    ai.conceptKey = null;
+    renderSheet();
     return;
   }
   const concept = detectConcept(state.institutionType, clean, ai.subject);
+  if (concept && !aiHintAllowed(state, student.id, concept.topic)) {
+    recordAiQuestion(state, concept.topic);
+    ai.messages.push({ role: 'bot', kind: 'cap', topic: concept.topic });
+    ai.status = 'capped';
+    saveState(state);
+    renderSheet();
+    return;
+  }
+  ai.status = 'thinking';
+  renderSheet();
+  const subject = ai.subject;
+  const teacher = teacherForSubject(state, student.classId, subject);
+  const notes = state.notes
+    .filter((n) => n.subject === subject)
+    .slice(0, 12)
+    .map((n) => ({ title: n.title, by: n.uploadedBy || teacher, excerpt: n.excerpt || '' }));
+  const remote = await askGemini({
+    question: clean,
+    subject,
+    language: ai.lang,
+    institutionType: state.institutionType,
+    conceptTopic: concept ? concept.topic : '',
+    teacher,
+    className: cls ? cls.name : '',
+    notes,
+  });
+  if (ui.ai !== ai) return;
+  const rawSteps = remote && remote.grounded === true && Array.isArray(remote.steps)
+    ? remote.steps.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 4)
+    : [];
+  const generated = rawSteps.length >= 2
+    ? {
+      topic: String(remote.topic || concept?.topic || 'General').trim().slice(0, 80) || 'General',
+      steps: rawSteps,
+      retry: String(remote.retry || '').trim() || rawSteps[0],
+      source: remote.noteTitle ? { title: String(remote.noteTitle), by: String(remote.noteBy || teacher) } : null,
+    }
+    : null;
+  if (remote && remote.grounded === false && !concept) {
+    ai.messages.push({ role: 'bot', kind: 'low' });
+    ai.status = 'low';
+    renderSheet();
+    return;
+  }
+  if (generated) {
+    recordAiQuestion(state, generated.topic);
+    ai.conceptKey = concept ? concept.key : null;
+    if (!aiHintAllowed(state, student.id, generated.topic)) {
+      ai.messages.push({ role: 'bot', kind: 'cap', topic: generated.topic });
+      ai.status = 'capped';
+      saveState(state);
+      renderSheet();
+      return;
+    }
+    useAiHint(state, student.id, generated.topic);
+    ai.lesson = generated;
+    ai.stepIndex = 0;
+    ai.messages.push({
+      role: 'bot',
+      kind: 'hint',
+      conceptKey: ai.conceptKey,
+      stepIndex: 0,
+      text: generated.steps[0],
+      total: generated.steps.length,
+      source: generated.source,
+    });
+    ai.status = 'await';
+    saveState(state);
+    renderSheet();
+    return;
+  }
   if (!concept) {
     ai.messages.push({ role: 'bot', kind: 'low' });
     ai.status = 'low';
-    ai.conceptKey = null;
+    renderSheet();
     return;
   }
-  ai.conceptKey = concept.key;
-  ai.stepIndex = 0;
   recordAiQuestion(state, concept.topic);
   if (!aiHintAllowed(state, student.id, concept.topic)) {
     ai.messages.push({ role: 'bot', kind: 'cap', topic: concept.topic });
     ai.status = 'capped';
     saveState(state);
+    renderSheet();
     return;
   }
+  ai.conceptKey = concept.key;
+  ai.stepIndex = 0;
   useAiHint(state, student.id, concept.topic);
   ai.messages.push({ role: 'bot', kind: 'hint', conceptKey: concept.key, stepIndex: 0 });
   ai.status = 'await';
   saveState(state);
+  renderSheet();
 }
 
 function aiNext() {
   const ai = ui.ai;
   if (!ai || ai.status !== 'await') return;
-  const concept = findConcept(ai.conceptKey);
-  if (!concept) return;
-  if (ai.stepIndex >= conceptStepCount(concept) - 1) {
+  const concept = ai.conceptKey ? findConcept(ai.conceptKey) : null;
+  const lesson = ai.lesson;
+  const total = lesson ? lesson.steps.length : (concept ? conceptStepCount(concept) : 0);
+  if (!total) return;
+  if (ai.stepIndex >= total - 1) {
     ai.messages.push({ role: 'bot', kind: 'complete' });
     ai.status = 'done';
     return;
   }
   const student = currentStudent(state);
-  if (!aiHintAllowed(state, student.id, concept.topic)) {
-    ai.messages.push({ role: 'bot', kind: 'cap', topic: concept.topic });
+  const topic = lesson ? lesson.topic : concept.topic;
+  if (!aiHintAllowed(state, student.id, topic)) {
+    ai.messages.push({ role: 'bot', kind: 'cap', topic });
     ai.status = 'capped';
     saveState(state);
     return;
   }
-  useAiHint(state, student.id, concept.topic);
+  useAiHint(state, student.id, topic);
   ai.stepIndex += 1;
-  ai.messages.push({ role: 'bot', kind: 'hint', conceptKey: concept.key, stepIndex: ai.stepIndex });
+  const msg = { role: 'bot', kind: 'hint', conceptKey: concept ? concept.key : null, stepIndex: ai.stepIndex };
+  if (lesson) {
+    msg.text = lesson.steps[ai.stepIndex];
+    msg.total = total;
+    msg.source = lesson.source;
+  }
+  ai.messages.push(msg);
   saveState(state);
 }
 
 function aiRetry() {
   const ai = ui.ai;
   if (!ai || ai.status !== 'await') return;
-  const concept = findConcept(ai.conceptKey);
-  if (!concept) return;
+  const concept = ai.conceptKey ? findConcept(ai.conceptKey) : null;
+  const lesson = ai.lesson;
+  if (!lesson && !concept) return;
   const student = currentStudent(state);
-  if (!aiHintAllowed(state, student.id, concept.topic)) {
-    ai.messages.push({ role: 'bot', kind: 'cap', topic: concept.topic });
+  const topic = lesson ? lesson.topic : concept.topic;
+  if (!aiHintAllowed(state, student.id, topic)) {
+    ai.messages.push({ role: 'bot', kind: 'cap', topic });
     ai.status = 'capped';
     saveState(state);
     return;
   }
-  useAiHint(state, student.id, concept.topic);
+  useAiHint(state, student.id, topic);
   ai.misses += 1;
-  ai.messages.push({ role: 'bot', kind: 'retry', conceptKey: concept.key });
+  const msg = { role: 'bot', kind: 'retry', conceptKey: concept ? concept.key : null };
+  if (lesson) {
+    msg.text = lesson.retry;
+    msg.source = lesson.source;
+  }
+  ai.messages.push(msg);
   saveState(state);
 }
 
