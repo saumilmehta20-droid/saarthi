@@ -693,7 +693,7 @@ function aiSourceFromLesson(source, str) {
   if (source && source.title) {
     return `<div class="ai-source">${icon('fileText', 13)}<span>${esc(str.grounded(source.title, source.by || ''))}</span></div>`;
   }
-  return `<div class="ai-source warn">${icon('shield', 13)}<span>${esc(str.notGrounded)}</span><span class="tag tag-warn">${esc(str.verifyTag)}</span></div>`;
+  return `<div class="ai-source">${icon('globe', 13)}<span>${esc(str.generalSource)}</span><span class="tag tag-warn">${esc(str.verifyTag)}</span></div>`;
 }
 
 function aiResolve(ai) {
@@ -846,12 +846,6 @@ async function aiAsk(text) {
   ai.escalateTeacher = null;
   ai.conceptKey = null;
   ai.lesson = null;
-  if (guardrailHit(clean)) {
-    ai.messages.push({ role: 'bot', kind: 'guard' });
-    ai.status = 'guard';
-    renderSheet();
-    return;
-  }
   const concept = detectConcept(state.institutionType, clean, ai.subject);
   if (concept && !aiHintAllowed(state, student.id, concept.topic)) {
     recordAiQuestion(state, concept.topic);
@@ -880,7 +874,7 @@ async function aiAsk(text) {
     notes,
   });
   if (ui.ai !== ai) return;
-  const rawSteps = remote && remote.grounded === true && Array.isArray(remote.steps)
+  const rawSteps = remote && Array.isArray(remote.steps)
     ? remote.steps.map((s) => String(s || '').trim()).filter(Boolean).slice(0, 4)
     : [];
   const generated = rawSteps.length >= 2
@@ -888,15 +882,9 @@ async function aiAsk(text) {
       topic: String(remote.topic || concept?.topic || 'General').trim().slice(0, 80) || 'General',
       steps: rawSteps,
       retry: String(remote.retry || '').trim() || rawSteps[0],
-      source: remote.noteTitle ? { title: String(remote.noteTitle), by: String(remote.noteBy || teacher) } : null,
+      source: remote.grounded === true && remote.noteTitle ? { title: String(remote.noteTitle), by: String(remote.noteBy || teacher) } : null,
     }
     : null;
-  if (remote && remote.grounded === false && !concept) {
-    ai.messages.push({ role: 'bot', kind: 'low' });
-    ai.status = 'low';
-    renderSheet();
-    return;
-  }
   if (generated) {
     recordAiQuestion(state, generated.topic);
     ai.conceptKey = concept ? concept.key : null;
@@ -925,6 +913,12 @@ async function aiAsk(text) {
     return;
   }
   if (!concept) {
+    if (guardrailHit(clean)) {
+      ai.messages.push({ role: 'bot', kind: 'guard' });
+      ai.status = 'guard';
+      renderSheet();
+      return;
+    }
     ai.messages.push({ role: 'bot', kind: 'low' });
     ai.status = 'low';
     renderSheet();

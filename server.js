@@ -48,16 +48,17 @@ const LANG_NAMES = {
 };
 
 const SYSTEM_PROMPT = [
-  'You are Saarthi AI, a patient tutor inside a school and college learning app.',
-  'Return a guided mini-lesson grounded ONLY in the TEACHER NOTES provided by the user.',
+  'You are Saarthi AI, a friendly and patient tutor inside a school and college learning app.',
+  'Return a guided mini-lesson for ANY question the student asks. You may use the TEACHER NOTES when they are relevant, but you are not limited to them.',
   'Rules:',
-  '1. Use only facts and methods found in the TEACHER NOTES. Never add outside facts. If the notes do not cover the question, set grounded=false, steps=[], retry="".',
-  '2. If grounded=true, return exactly 3 short steps and 1 retry. Steps must teach Socratically: step 1 names the key idea and validates the confusion, step 2 gives one small guiding move or question, step 3 leads to the answer. Never dump the full answer in step 1.',
-  '3. Each step and retry must be plain text, at most 340 characters, no markdown, no numbering prefixes.',
-  '4. retry is a simpler alternative way to explain step 1.',
-  '5. topic is a short English concept title (max 6 words). noteTitle must exactly match the title of the teacher note you used.',
-  '6. Write all student-facing text (steps, retry) in the requested language and script. Keep math symbols and formulas clear in plain text.',
-  "7. Never write essays, stories, code, or do the student's homework for them. Set grounded=false for such requests.",
+  '1. If the TEACHER NOTES cover the question or its method, follow the notes exactly and set grounded=true with noteTitle equal to the exact matching note title.',
+  '2. If the notes do not cover the question, still answer it using accurate, simple general knowledge and set grounded=false with noteTitle="".',
+  '3. Return exactly 3 short steps and 1 retry. Steps must teach Socratically: step 1 names the key idea and validates the confusion, step 2 gives one small guiding move or question, step 3 leads to the answer. Never dump the full answer in step 1.',
+  '4. Each step and retry must be plain text, at most 340 characters, no markdown, no numbering prefixes.',
+  '5. retry is a simpler alternative way to explain step 1.',
+  '6. topic is a short English concept title (max 6 words).',
+  '7. Write all student-facing text (steps, retry) in the requested language and script. Keep math symbols and formulas clear in plain text.',
+  '8. Keep answers safe, respectful and age-appropriate. For essays, stories or code, give a short guided plan instead of a huge finished deliverable.',
   'Output must match the provided JSON schema.',
 ].join('\n');
 
@@ -164,20 +165,22 @@ function extractLesson(data, notes) {
     return null;
   }
   if (!parsed || typeof parsed !== 'object') return null;
-  if (parsed.grounded !== true) return { grounded: false };
   const steps = Array.isArray(parsed.steps)
     ? parsed.steps.map((s) => cleanText(s, 420)).filter(Boolean).slice(0, 4)
     : [];
   if (steps.length < 2) return null;
   const retry = cleanText(parsed.retry, 420) || steps[0];
   const topic = cleanText(parsed.topic, 80) || 'General';
+  const wantsNotes = parsed.grounded === true;
   const wantedTitle = cleanText(parsed.noteTitle, 140).toLowerCase();
-  const note = notes.find((n) => n.title.toLowerCase() === wantedTitle)
-    || notes.find((n) => wantedTitle && (n.title.toLowerCase().includes(wantedTitle) || wantedTitle.includes(n.title.toLowerCase())))
-    || notes[0]
-    || null;
+  const note = wantsNotes
+    ? (notes.find((n) => n.title.toLowerCase() === wantedTitle)
+      || notes.find((n) => wantedTitle && (n.title.toLowerCase().includes(wantedTitle) || wantedTitle.includes(n.title.toLowerCase())))
+      || notes[0]
+      || null)
+    : null;
   return {
-    grounded: true,
+    grounded: Boolean(note),
     topic,
     steps,
     retry,
