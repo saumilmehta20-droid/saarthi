@@ -15,6 +15,7 @@ import {
   answerDoubt,
   assignPractice,
   completeAttempt,
+  practiceMistakes,
   subjectsForClass,
   teacherForSubject,
   addNote,
@@ -780,6 +781,112 @@ function aiEscalateHtml(ai, resolved, str) {
   </div>`;
 }
 
+const VOICE_LOCALES = { en: 'en-IN', hg: 'en-IN', hi: 'hi-IN', gu: 'gu-IN' };
+let voiceSession = null;
+
+function voiceStop() {
+  const session = voiceSession;
+  voiceSession = null;
+  const btn = document.querySelector('[data-action="ai-voice"]');
+  if (btn) {
+    const str = aiStrings(ui.ai?.lang || 'en');
+    btn.classList.remove('listening');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.setAttribute('aria-label', str.voiceAsk);
+    btn.setAttribute('title', str.voiceAsk);
+  }
+  if (session) {
+    try {
+      session.recognition.abort();
+    } catch {
+      void 0;
+    }
+  }
+}
+
+function voiceStart() {
+  const ai = ui.ai;
+  if (!ai || ai.status === 'thinking') return;
+  if (voiceSession) {
+    voiceStop();
+    return;
+  }
+  const str = aiStrings(ai.lang);
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Recognition) {
+    toast(str.voiceUnsupported);
+    return;
+  }
+  let recognition;
+  try {
+    recognition = new Recognition();
+  } catch {
+    toast(str.voiceUnsupported);
+    return;
+  }
+  const input = document.querySelector('#ai-form input[name="text"]');
+  const session = {
+    recognition,
+    finalText: '',
+    baseValue: input ? input.value.trim() : '',
+  };
+  recognition.lang = VOICE_LOCALES[ai.lang] || 'en-IN';
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.maxAlternatives = 1;
+  const setListening = (on) => {
+    const btn = document.querySelector('[data-action="ai-voice"]');
+    if (!btn) return;
+    btn.classList.toggle('listening', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.setAttribute('aria-label', on ? str.voiceStop : str.voiceAsk);
+    btn.setAttribute('title', on ? str.voiceStop : str.voiceAsk);
+  };
+  recognition.onstart = () => {
+    if (voiceSession !== session) return;
+    setListening(true);
+    toast(str.voiceListening);
+  };
+  recognition.onresult = (event) => {
+    if (voiceSession !== session) return;
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i += 1) {
+      const result = event.results[i];
+      if (result.isFinal) session.finalText += result[0].transcript;
+      else interim += result[0].transcript;
+    }
+    const el = document.querySelector('#ai-form input[name="text"]');
+    if (el) {
+      const spoken = `${session.finalText}${interim}`.trim();
+      el.value = session.baseValue ? `${session.baseValue} ${spoken}`.trim() : spoken;
+    }
+  };
+  recognition.onerror = (event) => {
+    if (voiceSession !== session || event.error === 'aborted') return;
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') toast(str.voiceDenied);
+    else toast(str.voiceError);
+  };
+  recognition.onend = () => {
+    if (voiceSession !== session) return;
+    voiceSession = null;
+    setListening(false);
+    const el = document.querySelector('#ai-form input[name="text"]');
+    if (el && session.finalText.trim()) {
+      el.value = session.baseValue ? `${session.baseValue} ${session.finalText.trim()}`.trim() : session.finalText.trim();
+      el.focus();
+    }
+  };
+  voiceSession = session;
+  try {
+    recognition.start();
+    setListening(true);
+  } catch {
+    voiceSession = null;
+    setListening(false);
+    toast(str.voiceError);
+  }
+}
+
 function aiSheetHtml() {
   const ai = ui.ai;
   if (!ai) return '';
@@ -828,6 +935,7 @@ function aiSheetHtml() {
     ${aiEscalateHtml(ai, resolved, str)}
     <form id="ai-form" class="ai-form" novalidate>
       <input type="text" name="text" placeholder="${esc(str.placeholder)}" autocomplete="off" aria-label="${esc(str.placeholder)}" ${busy ? 'disabled' : ''}>
+      <button type="button" class="btn btn-ghost btn-mic" data-action="ai-voice" aria-label="${esc(str.voiceAsk)}" title="${esc(str.voiceAsk)}" aria-pressed="false" ${busy ? 'disabled' : ''}>${icon('mic', 17)}</button>
       <button type="submit" class="btn btn-primary btn-send" aria-label="Send" ${busy ? 'disabled' : ''}>${icon('send', 17)}</button>
     </form>
   </div>`;
@@ -1030,6 +1138,7 @@ function finishQuiz() {
 }
 
 function resetUiForState() {
+  voiceStop();
   ui.studentTab = 'home';
   ui.teacherTab = 'home';
   ui.adminTab = 'home';
@@ -1044,6 +1153,7 @@ function resetUiForState() {
 }
 
 function clearSheet() {
+  voiceStop();
   ui.sheet = null;
   ui.ai = null;
   ui.newClass = null;
@@ -1074,6 +1184,7 @@ function handleAction(action, target) {
       const role = target.dataset.role;
       const roles = roleMeta();
       if (!roles[role]) break;
+      voiceStop();
       ui.role = role;
       ui.quiz = null;
       ui.ai = null;
@@ -1193,18 +1304,25 @@ function handleAction(action, target) {
       ui.sheet = { type: 'ai' };
       renderSheet();
       break;
+    case 'ai-voice':
+      if (!ui.ai) break;
+      voiceStart();
+      break;
     case 'ai-lang':
       if (!ui.ai || !target.dataset.lang) break;
+      voiceStop();
       ui.ai.lang = target.dataset.lang;
       renderSheet();
       break;
     case 'ai-subject':
       if (!ui.ai || ui.ai.messages.length || !target.dataset.subject) break;
+      voiceStop();
       ui.ai.subject = target.dataset.subject;
       renderSheet();
       break;
     case 'ai-suggest':
       if (!ui.ai) break;
+      voiceStop();
       aiAsk(target.dataset.text || '');
       renderSheet();
       break;
@@ -1222,9 +1340,23 @@ function handleAction(action, target) {
       break;
     case 'ai-reset':
       if (!ui.ai) break;
+      voiceStop();
       ui.ai = newAiState();
       renderSheet();
       break;
+    case 'practice-mistakes': {
+      if (ui.role !== 'student') break;
+      const assignment = practiceMistakes(state);
+      if (!assignment) {
+        toast('No mistakes to revise right now');
+        break;
+      }
+      saveState(state);
+      ui.quiz = { assignmentId: assignment.id, index: 0, selected: [], result: null };
+      render();
+      scrollTop();
+      break;
+    }
     case 'go-tab': {
       const tab = target.dataset.tab;
       if (!tab) break;
@@ -1390,6 +1522,7 @@ document.addEventListener('submit', async (event) => {
   if (form.id === 'ai-form') {
     event.preventDefault();
     if (!ui.ai) return;
+    voiceStop();
     const input = form.querySelector('input[name="text"]');
     aiAsk(input ? input.value : '');
     renderSheet();

@@ -51,6 +51,18 @@ function normalizeState(state) {
   if (!Array.isArray(state.teachers)) state.teachers = [];
   if (!Array.isArray(state.attempts)) state.attempts = [];
   if (!Array.isArray(state.doubts)) state.doubts = [];
+  if (!Array.isArray(state.mistakes)) {
+    state.mistakes = [];
+  } else {
+    state.mistakes = state.mistakes.filter((m) => m && typeof m === 'object' && m.studentId && QUESTION_BY_ID[m.questionId]);
+    state.mistakes.forEach((m) => {
+      if (!Number.isFinite(m.wrongCount) || m.wrongCount < 1) m.wrongCount = 1;
+      if (typeof m.resolved !== 'boolean') m.resolved = false;
+      if (m.firstAt === undefined) m.firstAt = m.lastAt || Date.now();
+      if (m.lastAt === undefined) m.lastAt = m.firstAt;
+      if (m.resolvedAt === undefined) m.resolvedAt = null;
+    });
+  }
   state.classes.forEach((c) => {
     if (!Array.isArray(c.subjects) || !c.subjects.length) {
       c.subjects = inst.subjects.map((name) => ({ name, teacher: inst.teacher.name }));
@@ -167,8 +179,8 @@ export function questionsOf(assignment) {
   return assignment.questionIds.map((id) => QUESTION_BY_ID[id]).filter(Boolean);
 }
 
-export function assignmentsForClass(state, classId) {
-  return state.assignments.filter((a) => a.classId === classId);
+export function assignmentsForClass(state, classId, studentId = null) {
+  return state.assignments.filter((a) => a.classId === classId && (!a.personalFor || a.personalFor === studentId));
 }
 
 export function subjectsForClass(state, classId) {
@@ -338,10 +350,49 @@ export function completeAttempt(state, assignmentId, selected) {
   const questions = questionsOf(assignment);
   const weakSet = new Set();
   let score = 0;
+  const at = Date.now();
+  if (!Array.isArray(state.mistakes)) state.mistakes = [];
 
   questions.forEach((q, i) => {
-    if (selected[i] === q.answer) score += 1;
+    const correct = selected[i] === q.answer;
+    if (correct) score += 1;
     else weakSet.add(q.topic);
+    const existing = state.mistakes.find((m) => m.studentId === student.id && m.questionId === q.id);
+    if (correct) {
+      if (existing && !existing.resolved) {
+        existing.resolved = true;
+        existing.resolvedAt = at;
+      }
+      return;
+    }
+    if (existing) {
+      existing.resolved = false;
+      existing.resolvedAt = null;
+      existing.wrongCount = existing.wrongCount + 1;
+      existing.chosen = selected[i];
+      existing.lastAt = at;
+      existing.classId = assignment.classId;
+      existing.subject = q.subject;
+      existing.topic = q.topic;
+      existing.assignmentId = assignment.id;
+      existing.assignmentTitle = assignment.title;
+    } else {
+      state.mistakes.push({
+        studentId: student.id,
+        questionId: q.id,
+        classId: assignment.classId,
+        subject: q.subject,
+        topic: q.topic,
+        chosen: selected[i],
+        wrongCount: 1,
+        firstAt: at,
+        lastAt: at,
+        resolved: false,
+        resolvedAt: null,
+        assignmentId: assignment.id,
+        assignmentTitle: assignment.title,
+      });
+    }
   });
 
   const total = questions.length;
@@ -352,7 +403,9 @@ export function completeAttempt(state, assignmentId, selected) {
   const solved = student.solved || 0;
   student.accuracy = Math.round((student.accuracy * solved + pct) / (solved + 1));
   student.solved = solved + 1;
-  student.mastery[assignment.subject] = Math.round(((student.mastery[assignment.subject] ?? pct) * 3 + pct) / 4);
+  if (assignment.subject !== 'Revision') {
+    student.mastery[assignment.subject] = Math.round(((student.mastery[assignment.subject] ?? pct) * 3 + pct) / 4);
+  }
   student.xp = (student.xp || 0) + xpGained;
   student.lastActiveDays = 0;
 
@@ -366,7 +419,6 @@ export function completeAttempt(state, assignmentId, selected) {
   if (weakTopics.length) student.weakTopic = weakTopics[0];
   else if (student.weakTopic && assignment.questionIds.some((id) => QUESTION_BY_ID[id]?.topic === student.weakTopic)) student.weakTopic = null;
 
-  const at = Date.now();
   assignment.attempts[student.id] = { score, total, pct, at };
   state.attempts.push({
     id: `att-${at}`,
@@ -382,6 +434,49 @@ export function completeAttempt(state, assignmentId, selected) {
   });
 
   return { assignment, questions, answers: selected, score, total, pct, weakTopics, xpGained, streakGrew, student };
+}
+
+export function activeMistakes(state, studentId = currentStudent(state).id) {
+  if (!Array.isArray(state.mistakes)) return [];
+  return state.mistakes
+    .filter((m) => m.studentId === studentId && !m.resolved && QUESTION_BY_ID[m.questionId])
+    .sort((a, b) => b.wrongCount - a.wrongCount || b.lastAt - a.lastAt);
+}
+
+export function resolvedMistakeCount(state, studentId = currentStudent(state).id) {
+  if (!Array.isArray(state.mistakes)) return 0;
+  return state.mistakes.filter((m) => m.studentId === studentId && m.resolved && QUESTION_BY_ID[m.questionId]).length;
+}
+
+export function practiceMistakes(state) {
+  const student = currentStudent(state);
+  const active = activeMistakes(state, student.id).slice(0, 10);
+  if (!active.length) return null;
+  const inst = getInstitution(state.institutionType);
+  const questionIds = active.map((m) => m.questionId);
+  const cls = classById(state, student.classId);
+  state.assignments = state.assignments.filter((a) => !(a.personalFor === student.id && a.revision));
+  let id;
+  do {
+    id = `rev-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
+  } while (state.assignments.some((a) => a.id === id));
+  const assignment = {
+    id,
+    classId: student.classId,
+    subject: 'Revision',
+    topic: 'Mixed',
+    title: 'Mistake notebook revision',
+    questionIds,
+    due: 'Today',
+    assignedBy: 'Saarthi',
+    createdAt: Date.now(),
+    attempts: {},
+    personalFor: student.id,
+    revision: true,
+    revisionClass: cls ? cls.name : inst.name,
+  };
+  state.assignments.unshift(assignment);
+  return assignment;
 }
 
 export function askDoubt(state, { subject, text, anonymous = false, source = 'student', teacher = null }) {
@@ -673,9 +768,10 @@ export function classStats(state, classId) {
 
 export function schoolStats(state) {
   const totalStudents = state.students.length;
-  const totalAssignments = state.assignments.length;
-  const allGradedSlots = state.assignments.reduce((sum, a) => sum + Object.keys(a.attempts).length, 0);
-  const allSlots = state.assignments.reduce((sum, a) => {
+  const classAssignments = state.assignments.filter((a) => !a.personalFor);
+  const totalAssignments = classAssignments.length;
+  const allGradedSlots = classAssignments.reduce((sum, a) => sum + Object.keys(a.attempts).length, 0);
+  const allSlots = classAssignments.reduce((sum, a) => {
     const count = state.students.filter((s) => s.classId === a.classId).length;
     return sum + count;
   }, 0);

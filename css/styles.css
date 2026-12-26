@@ -930,6 +930,52 @@ blockquote {
   padding: 13px 14px;
 }
 
+.notebook-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mistake-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.mistake-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  border: 1px solid #f1dede;
+  background: #fffafa;
+}
+
+.mistake-q {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.mistake-meta {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.mistake-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--danger);
+  white-space: nowrap;
+}
+
 .attempt-title {
   display: block;
   font-size: 13.5px;
@@ -2465,6 +2511,29 @@ blockquote {
   flex-shrink: 0;
   display: grid;
   place-items: center;
+}
+
+.btn-mic {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border-radius: 14px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink-2);
+}
+
+.btn-mic.listening {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+  animation: micRing 1.2s ease-in-out infinite;
+}
+
+@keyframes micRing {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.28); }
+  50% { box-shadow: 0 0 0 6px rgba(15, 118, 110, 0); }
 }
 
 /* Teacher notes + digest */

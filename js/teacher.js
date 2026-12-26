@@ -33,7 +33,8 @@ export function renderTeacherHome(state) {
   const saved = savedTime(state);
   const classList = state.classes.map((c) => c.short).join(' & ') || `no ${inst.classWordPlural.toLowerCase()} yet`;
   const digest = aiDigest(state);
-  const warmupReady = (topic) => state.assignments.some((a) => a.warmup && a.topic === topic);
+  const classAssignments = state.assignments.filter((a) => !a.personalFor);
+  const warmupReady = (topic) => classAssignments.some((a) => a.warmup && a.topic === topic);
   const hasBankQuestions = (topic) => QUESTION_BANK.some((q) => (q.institution || 'school') === state.institutionType && q.topic === topic);
   const nextTopic = digest.find((d) => hasBankQuestions(d.topic) && !warmupReady(d.topic));
   const bankReady = digest.some((d) => hasBankQuestions(d.topic));
@@ -82,7 +83,7 @@ export function renderTeacherHome(state) {
   <div class="stat-grid">
     <div class="stat danger"><span class="num">${flagged.length}</span><span class="lbl">Need attention</span></div>
     <div class="stat warn"><span class="num">${open.length}</span><span class="lbl">Open doubts</span></div>
-    <div class="stat primary"><span class="num">${state.assignments.length}</span><span class="lbl">Practice sets</span></div>
+    <div class="stat primary"><span class="num">${classAssignments.length}</span><span class="lbl">Practice sets</span></div>
   </div>
 
   <div class="section-head">
@@ -271,10 +272,10 @@ export function renderTeacherAssign(state, ui) {
 
   <div class="section-head">
     <h2 class="section-title">Assigned practice</h2>
-    <span class="muted small">${state.assignments.length} active</span>
+    <span class="muted small">${state.assignments.filter((a) => !a.personalFor).length} active</span>
   </div>
   <div class="stack">
-    ${state.assignments.map((a) => {
+    ${state.assignments.filter((a) => !a.personalFor).map((a) => {
       const total = classSize(a.classId);
       const done = Object.keys(a.attempts || {}).length;
       const pct = total ? Math.round((done / total) * 100) : 0;

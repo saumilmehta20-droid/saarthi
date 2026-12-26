@@ -1,4 +1,4 @@
-import { getInstitution } from './data.js';
+import { getInstitution, QUESTION_BY_ID } from './data.js';
 import {
   currentStudent,
   assignmentsForClass,
@@ -6,6 +6,8 @@ import {
   questionsOf,
   sessionsForClass,
   subjectsForClass,
+  activeMistakes,
+  resolvedMistakeCount,
 } from './store.js';
 import {
   icon,
@@ -45,7 +47,7 @@ export function renderStudentHome(state) {
   const inst = getInstitution(state.institutionType);
   const word = inst.teacherWord.toLowerCase();
   const cls = classById(state, student.classId);
-  const all = assignmentsForClass(state, student.classId);
+  const all = assignmentsForClass(state, student.classId, student.id);
   const pending = all.filter((a) => !a.attempts?.[student.id]);
   const done = all.filter((a) => a.attempts?.[student.id]);
   const shown = [...pending, ...done].slice(0, 3);
@@ -108,7 +110,7 @@ export function renderStudentHome(state) {
 export function renderStudentPractice(state) {
   const student = currentStudent(state);
   const word = getInstitution(state.institutionType).teacherWord.toLowerCase();
-  const list = assignmentsForClass(state, student.classId);
+  const list = assignmentsForClass(state, student.classId, student.id);
   const completed = list.filter((a) => a.attempts?.[student.id]).length;
   const sorted = [...list].sort(
     (a, b) => Number(Boolean(a.attempts?.[student.id])) - Number(Boolean(b.attempts?.[student.id])),
@@ -212,6 +214,8 @@ export function renderStudentProgress(state) {
   const mine = state.attempts.filter((a) => a.studentId === student.id);
   const history = [...mine].sort((a, b) => b.at - a.at);
   const weak = [...new Set(mine.flatMap((a) => a.weakTopics || []))];
+  const mistakes = activeMistakes(state, student.id);
+  const fixed = resolvedMistakeCount(state, student.id);
 
   return `${pageHead('Progress', 'Your accuracy, mastery and practice history.')}
   <section class="card">
@@ -232,6 +236,34 @@ export function renderStudentProgress(state) {
     ${weak.length
       ? `<div class="row wrap gap6" style="margin-top:10px">${weak.map((t) => `<span class="tag tag-danger">${esc(t)}</span>`).join('')}</div>`
       : `<p class="muted small" style="margin-top:8px">No weak topics yet. Every answer so far was correct.</p>`}
+  </section>
+
+  <section class="card notebook-card">
+    <div class="row between gap8">
+      <h3 class="card-title">${icon('clipboardCheck', 16)} Mistake notebook</h3>
+      <span class="tag ${mistakes.length ? 'tag-danger' : 'tag-success'}">${mistakes.length ? `${mistakes.length} to revise` : fixed ? `${fixed} fixed` : 'All clear'}</span>
+    </div>
+    ${mistakes.length
+      ? `<p class="small muted" style="margin-top:8px">Wrong answers from your practice sets are saved here automatically. Clear them with a quick revision quiz.</p>
+        <div class="mistake-list">
+          ${mistakes.map((m) => {
+            const q = QUESTION_BY_ID[m.questionId];
+            const chosen = q.options[m.chosen];
+            return `<article class="mistake-row">
+              <div class="row between gap8">
+                <div class="row gap6 wrap">${subjectTag(q.subject)}<span class="tag tag-neutral">${esc(q.topic)}</span></div>
+                <span class="mistake-count">${icon('xCircle', 13)} Missed ${m.wrongCount}×</span>
+              </div>
+              <p class="mistake-q">${esc(q.q)}</p>
+              <p class="mistake-meta">${chosen ? `You chose "${esc(chosen)}" · ` : ''}${timeAgo(m.lastAt)}</p>
+            </article>`;
+          }).join('')}
+        </div>
+        <button type="button" class="btn btn-primary btn-block" data-action="practice-mistakes">${icon('refresh', 16)} ${mistakes.length === 1 ? 'Practice this mistake' : `Practice these ${Math.min(mistakes.length, 10)} mistakes`}</button>`
+      : `<div class="focus-box ok-box" style="margin-top:10px">
+          <span class="focus-label ok">${icon('checkCircle', 15)} ${fixed ? 'All caught up' : 'Nothing to revise yet'}</span>
+          <p class="small">${fixed ? `${fixed} mistake${fixed === 1 ? '' : 's'} fixed so far. New wrong answers will appear here automatically.` : 'Wrong answers from any practice set will be saved here so you can revise them later.'}</p>
+        </div>`}
   </section>
 
   <div class="section-head">
@@ -311,6 +343,7 @@ function renderResult(state, assignment, res) {
   const inst = getInstitution(state.institutionType);
   const { score, total, pct, weakTopics, xpGained, questions, answers, streakGrew } = res;
   const headline = pct === 100 ? 'Perfect score!' : pct >= 80 ? 'Great work!' : pct >= 60 ? 'Good effort!' : 'Keep practising';
+  const hasWrong = answers.some((answer, i) => answer !== questions[i].answer);
   const list = questions.map((q, i) => {
     const ok = answers[i] === q.answer;
     return `<div class="result-row">
@@ -346,6 +379,7 @@ function renderResult(state, assignment, res) {
       ? `<p class="teacher-note">${icon('user', 15)} ${esc(inst.teacher.name)} can see this result and will follow up.</p>`
       : ''}
     <div class="result-list">${list}</div>
+    ${hasWrong ? `<button type="button" class="btn btn-soft btn-block" data-action="practice-mistakes">${icon('refresh', 16)} Revise these mistakes</button>` : ''}
     <button type="button" class="btn btn-primary btn-block" data-action="quiz-done">Back to home</button>
   </article>`;
 }

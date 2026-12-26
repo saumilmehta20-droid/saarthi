@@ -418,5 +418,6 @@ export function createSeedState(type = 'school') {
     sessions,
     aiStats: { day: localDay(now), byTopic: { ...AI_STATS_SEED[institutionType] } },
     aiUsage: {},
+    mistakes: [],
   };
 }
