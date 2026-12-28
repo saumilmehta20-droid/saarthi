@@ -28,6 +28,10 @@ import {
   aiHintAllowed,
   createWarmupQuiz,
   AI_HINT_CAP,
+  sharedResourceById,
+  addChatMessage,
+  addSharedResource,
+  RESOURCE_TYPES,
 } from './store.js';
 import {
   AI_LANGS,
@@ -61,6 +65,7 @@ import {
   renderStudentDoubts,
   renderStudentSessions,
   renderStudentProgress,
+  renderStudentCommunity,
   renderQuiz,
 } from './student.js';
 import {
@@ -100,6 +105,10 @@ const ui = {
   newClass: null,
   ai: null,
   sessionClassId: null,
+  classTab: 'chat',
+  resourceFilter: 'All',
+  resourceImage: null,
+  resourceImageBusy: false,
 };
 
 function institutionSubjects() {
@@ -148,6 +157,7 @@ function tabs() {
       { key: 'practice', label: 'Practice', icon: 'book' },
       { key: 'doubts', label: 'Doubts', icon: 'help' },
       { key: 'sessions', label: 'Sessions', icon: 'video' },
+      { key: 'community', label: 'Class', icon: 'chat' },
       { key: 'progress', label: 'Progress', icon: 'chart' },
     ],
     teacher: [
@@ -220,6 +230,7 @@ function renderView() {
         practice: renderStudentPractice,
         doubts: renderStudentDoubts,
         sessions: renderStudentSessions,
+        community: renderStudentCommunity,
         progress: renderStudentProgress,
       };
       html = (views[ui.studentTab] || renderStudentHome)(state, ui);
@@ -238,6 +249,8 @@ function renderView() {
     html = (views[ui.adminTab] || renderAdminHome)(state, ui);
   }
   document.getElementById('view').innerHTML = `<div class="view-inner">${html}</div>`;
+  const chatThread = document.getElementById('chat-thread');
+  if (chatThread) chatThread.scrollTop = chatThread.scrollHeight;
   document.getElementById('tabbar').hidden = Boolean(ui.quiz);
   renderFab();
 }
@@ -274,6 +287,8 @@ function renderSheet() {
   if (ui.sheet.type === 'session') inner = sessionSheetHtml();
   if (ui.sheet.type === 'meet') inner = meetSheetHtml();
   if (ui.sheet.type === 'ai') inner = aiSheetHtml();
+  if (ui.sheet.type === 'share-resource') inner = shareResourceSheetHtml();
+  if (ui.sheet.type === 'resource') inner = resourceSheetHtml();
   if (!inner) {
     root.innerHTML = '';
     return;
@@ -559,6 +574,150 @@ function noteSheetHtml() {
     <p class="sheet-error" id="note-error" role="alert" hidden></p>
     <button type="submit" class="btn btn-primary btn-block">${icon('upload', 16)} Add to AI notes</button>
   </form>`;
+}
+
+const RESOURCE_ICONS = { Notes: 'book', Diagram: 'image', 'Cheat sheet': 'clipboard' };
+let imageJob = 0;
+
+function resourceImagePreviewHtml() {
+  if (ui.resourceImageBusy) return '<p class="form-hint">Optimising image...</p>';
+  const img = ui.resourceImage;
+  if (!img) return '';
+  return `<div class="resource-upload-preview">
+    <img src="${esc(img.dataUrl)}" alt="Selected diagram preview">
+    <div class="row between gap8">
+      <span class="small muted grow">${esc(img.fileName)}</span>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="resource-remove-image">Remove</button>
+    </div>
+  </div>`;
+}
+
+function updateResourceImagePreview() {
+  const box = document.getElementById('resource-image-preview');
+  if (box) box.innerHTML = resourceImagePreviewHtml();
+  const submit = document.getElementById('share-resource-submit');
+  if (submit) submit.disabled = Boolean(ui.resourceImageBusy);
+}
+
+function showResourceError(message) {
+  const el = document.getElementById('share-resource-error');
+  if (!el) return;
+  el.textContent = message || '';
+  el.hidden = !message;
+}
+
+function readDiagramFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || '').startsWith('image/')) {
+      reject(new Error('Choose an image file (PNG, JPG or SVG).'));
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      reject(new Error('Image is too large. Pick one under 8 MB.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read that image. Try another one.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('That image could not be opened. Try another one.'));
+      img.onload = () => {
+        try {
+          const maxSide = 960;
+          const w0 = img.naturalWidth || img.width || 1;
+          const h0 = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, maxSide / Math.max(w0, h0));
+          const w = Math.max(1, Math.round(w0 * scale));
+          const h = Math.max(1, Math.round(h0 * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) throw new Error('Canvas unavailable');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          if (!dataUrl || dataUrl.length > 900000) dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+          if (!dataUrl || dataUrl.length > 900000) {
+            reject(new Error('Image is still too large. Try a smaller or simpler image.'));
+            return;
+          }
+          const baseName = String(file.name || 'diagram.jpg').replace(/\.[^.]+$/, '');
+          resolve({ dataUrl, fileName: `${baseName}.jpg` });
+        } catch {
+          const raw = String(reader.result || '');
+          if (raw.startsWith('data:image/') && raw.length <= 900000) {
+            resolve({ dataUrl: raw, fileName: String(file.name || 'diagram.png') });
+          } else {
+            reject(new Error('Could not process that image. Try a PNG or JPG.'));
+          }
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function shareResourceSheetHtml() {
+  const student = currentStudent(state);
+  const cls = classById(state, student.classId);
+  const subjects = subjectsForClass(state, student.classId);
+  return `<div class="sheet-handle"></div>
+  ${sheetHeader(`Share with ${cls?.name || 'your class'}`, 'Post notes, a diagram or a cheat sheet for your classmates.')}
+  <form id="share-resource-form" class="form" novalidate>
+    <div class="field-row">
+      <label class="field">
+        <span>Type</span>
+        <select name="type">
+          ${RESOURCE_TYPES.map((t) => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
+        </select>
+      </label>
+      <label class="field">
+        <span>Subject</span>
+        <select name="subject">
+          ${subjects.map((s) => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')}
+        </select>
+      </label>
+    </div>
+    <label class="field">
+      <span>Title</span>
+      <input type="text" name="title" placeholder="e.g. Trigonometry ratios cheat sheet" maxlength="70" autocomplete="off">
+    </label>
+    <label class="field">
+      <span>Notes or key points <em>optional for diagrams</em></span>
+      <textarea name="content" rows="3" maxlength="2000" placeholder="Write the key points, formulas or steps..."></textarea>
+    </label>
+    <label class="field">
+      <span>Diagram image <em>PNG, JPG or SVG</em></span>
+      <input type="file" name="image" id="resource-image-input" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" class="file-input">
+    </label>
+    <div id="resource-image-preview">${resourceImagePreviewHtml()}</div>
+    <p class="form-hint">${icon('image', 13)} Diagrams need an image. Notes and cheat sheets can be text, an image, or both.</p>
+    <p class="sheet-error" id="share-resource-error" role="alert" hidden></p>
+    <button type="submit" id="share-resource-submit" class="btn btn-primary btn-block" ${ui.resourceImageBusy ? 'disabled' : ''}>${icon('upload', 16)} Share with class</button>
+  </form>`;
+}
+
+function resourceSheetHtml() {
+  const resource = ui.sheet ? sharedResourceById(state, ui.sheet.resourceId) : null;
+  if (!resource) {
+    return `<div class="sheet-handle"></div>
+    ${sheetHeader('Resource not found', 'It may have been removed by a classmate.')}`;
+  }
+  const iconName = RESOURCE_ICONS[resource.type] || 'book';
+  return `<div class="sheet-handle"></div>
+  ${sheetHeader(resource.title, `${resource.type} · ${resource.subject}`)}
+  <div class="resource-detail">
+    <p class="meta"><span class="res-type ${resource.type === 'Diagram' ? 'res-diagram' : resource.type === 'Cheat sheet' ? 'res-cheat' : 'res-notes'}">${icon(iconName, 13)} ${esc(resource.type)}</span> Shared by ${esc(resource.authorName)} · ${timeAgo(resource.at)}</p>
+    ${resource.image ? `<img class="resource-detail-img" src="${esc(resource.image)}" alt="${esc(resource.title)}">` : ''}
+    ${resource.content ? `<p class="resource-detail-text">${esc(resource.content)}</p>` : ''}
+  </div>
+  <div class="resource-detail-actions">
+    <button type="button" class="btn btn-primary grow" data-action="resource-discuss" data-id="${esc(resource.id)}">${icon('chat', 16)} Discuss in class chat</button>
+    ${resource.image ? `<a class="btn btn-ghost" href="${esc(resource.image)}" download="${esc(resource.fileName || 'diagram.jpg')}">${icon('download', 16)} Save</a>` : ''}
+  </div>`;
 }
 
 function sessionSheetHtml() {
@@ -1150,6 +1309,11 @@ function resetUiForState() {
   ui.newClass = null;
   ui.ai = null;
   ui.sessionClassId = null;
+  ui.classTab = 'chat';
+  ui.resourceFilter = 'All';
+  ui.resourceImage = null;
+  ui.resourceImageBusy = false;
+  imageJob += 1;
 }
 
 function clearSheet() {
@@ -1157,6 +1321,9 @@ function clearSheet() {
   ui.sheet = null;
   ui.ai = null;
   ui.newClass = null;
+  ui.resourceImage = null;
+  ui.resourceImageBusy = false;
+  imageJob += 1;
   renderSheet();
 }
 
@@ -1240,6 +1407,65 @@ function handleAction(action, target) {
       ui.sheet = { type: 'note' };
       renderSheet();
       break;
+    case 'open-resource-share': {
+      if (ui.role !== 'student') break;
+      imageJob += 1;
+      ui.resourceImage = null;
+      ui.resourceImageBusy = false;
+      ui.sheet = { type: 'share-resource' };
+      renderSheet();
+      break;
+    }
+    case 'open-resource': {
+      if (ui.role !== 'student') break;
+      if (!sharedResourceById(state, target.dataset.id)) break;
+      ui.sheet = { type: 'resource', resourceId: target.dataset.id };
+      renderSheet();
+      break;
+    }
+    case 'resource-discuss': {
+      if (ui.role !== 'student') break;
+      const resource = sharedResourceById(state, target.dataset.id);
+      if (!resource) break;
+      ui.sheet = null;
+      ui.studentTab = 'community';
+      ui.classTab = 'chat';
+      renderSheet();
+      render();
+      scrollTop();
+      const input = document.querySelector('#chat-form input[name="text"]');
+      if (input) {
+        input.value = `About your ${resource.type.toLowerCase()} "${resource.title}": `;
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+      break;
+    }
+    case 'resource-remove-image': {
+      if (ui.role !== 'student' || !ui.sheet || ui.sheet.type !== 'share-resource') break;
+      imageJob += 1;
+      ui.resourceImage = null;
+      ui.resourceImageBusy = false;
+      const input = document.getElementById('resource-image-input');
+      if (input) input.value = '';
+      updateResourceImagePreview();
+      break;
+    }
+    case 'class-tab': {
+      if (ui.role !== 'student') break;
+      ui.classTab = target.dataset.tab === 'resources' ? 'resources' : 'chat';
+      renderView();
+      scrollTop();
+      break;
+    }
+    case 'resource-filter': {
+      if (ui.role !== 'student') break;
+      const filter = target.dataset.filter || 'All';
+      ui.resourceFilter = ['All', ...RESOURCE_TYPES].includes(filter) ? filter : 'All';
+      renderView();
+      scrollTop();
+      break;
+    }
     case 'open-student': {
       if (ui.role !== 'admin') break;
       if (!state.classes.length) {
@@ -1469,6 +1695,33 @@ document.addEventListener('change', (event) => {
     renderSheet();
     return;
   }
+  const imageInput = event.target.closest('#resource-image-input');
+  if (imageInput) {
+    const file = imageInput.files && imageInput.files[0] ? imageInput.files[0] : null;
+    const job = ++imageJob;
+    ui.resourceImage = null;
+    ui.resourceImageBusy = Boolean(file);
+    showResourceError('');
+    updateResourceImagePreview();
+    if (!file) {
+      ui.resourceImageBusy = false;
+      updateResourceImagePreview();
+      return;
+    }
+    readDiagramFile(file).then((img) => {
+      if (job !== imageJob) return;
+      ui.resourceImage = img;
+    }).catch((err) => {
+      if (job !== imageJob) return;
+      showResourceError(err && err.message ? err.message : 'Could not use that image.');
+      if (imageInput.isConnected) imageInput.value = '';
+    }).finally(() => {
+      if (job !== imageJob) return;
+      ui.resourceImageBusy = false;
+      if (ui.sheet && ui.sheet.type === 'share-resource') updateResourceImagePreview();
+    });
+    return;
+  }
   const target = event.target.closest('[data-draft]');
   if (!target) return;
   const key = target.dataset.draft;
@@ -1484,6 +1737,62 @@ document.addEventListener('change', (event) => {
 document.addEventListener('submit', async (event) => {
   const form = event.target;
   if (!(form instanceof HTMLFormElement)) return;
+
+  if (form.id === 'chat-form') {
+    event.preventDefault();
+    if (ui.role !== 'student') return;
+    const input = form.querySelector('input[name="text"]');
+    const result = addChatMessage(state, input ? input.value : '');
+    if (result.error) {
+      toast(result.error);
+      if (input) input.focus();
+      return;
+    }
+    saveState(state);
+    renderView();
+    const nextInput = document.querySelector('#chat-form input[name="text"]');
+    if (nextInput) nextInput.focus();
+    return;
+  }
+
+  if (form.id === 'share-resource-form') {
+    event.preventDefault();
+    if (ui.role !== 'student') return;
+    if (ui.resourceImageBusy) {
+      showResourceError('Wait for the image to finish processing.');
+      return;
+    }
+    const data = new FormData(form);
+    const result = addSharedResource(state, {
+      type: String(data.get('type') || ''),
+      subject: String(data.get('subject') || ''),
+      title: String(data.get('title') || ''),
+      content: String(data.get('content') || ''),
+      image: ui.resourceImage ? ui.resourceImage.dataUrl : null,
+      fileName: ui.resourceImage ? ui.resourceImage.fileName : null,
+    });
+    if (result.error) {
+      showResourceError(result.error);
+      const titleEl = form.querySelector('input[name="title"]');
+      if (titleEl && !titleEl.value.trim()) titleEl.focus();
+      else if (result.error === 'Add a diagram image to share.') {
+        const fileEl = form.querySelector('#resource-image-input');
+        if (fileEl) fileEl.focus();
+      }
+      return;
+    }
+    const student = currentStudent(state);
+    const cls = classById(state, student.classId);
+    saveState(state);
+    clearSheet();
+    ui.studentTab = 'community';
+    ui.classTab = 'resources';
+    ui.resourceFilter = 'All';
+    render();
+    scrollTop();
+    toast(`Shared with ${cls?.name || 'your class'}`);
+    return;
+  }
 
   if (form.id === 'ask-form') {
     event.preventDefault();

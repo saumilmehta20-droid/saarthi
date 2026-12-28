@@ -3,6 +3,7 @@ import {
   QUESTION_BY_ID,
   QUESTION_BANK,
   createSeedState,
+  createCommunitySeed,
   questionsFor,
   topicsFor,
   getInstitution,
@@ -63,6 +64,13 @@ function normalizeState(state) {
       if (m.resolvedAt === undefined) m.resolvedAt = null;
     });
   }
+  if (!Array.isArray(state.chatMessages) || !Array.isArray(state.sharedResources)) {
+    const seed = createCommunitySeed(state.institutionType, state.students, Date.now());
+    if (!Array.isArray(state.chatMessages)) state.chatMessages = seed.chatMessages;
+    if (!Array.isArray(state.sharedResources)) state.sharedResources = seed.sharedResources;
+  }
+  state.chatMessages = state.chatMessages.filter((m) => m && typeof m === 'object' && m.classId && m.studentId && typeof m.text === 'string');
+  state.sharedResources = state.sharedResources.filter((r) => r && typeof r === 'object' && r.id && r.classId && r.studentId);
   state.classes.forEach((c) => {
     if (!Array.isArray(c.subjects) || !c.subjects.length) {
       c.subjects = inst.subjects.map((name) => ({ name, teacher: inst.teacher.name }));
@@ -745,6 +753,111 @@ export function savedTime(state) {
   const answerMinutes = answered * 6;
   const minutes = gradedMinutes + answerMinutes;
   return { graded, answered, gradedMinutes, answerMinutes, minutes, hours: minutes / 60 };
+}
+
+export const RESOURCE_TYPES = ['Notes', 'Diagram', 'Cheat sheet'];
+
+export function classChatMessages(state, classId) {
+  return state.chatMessages
+    .filter((m) => m.classId === classId)
+    .sort((a, b) => a.at - b.at);
+}
+
+export function classSharedResources(state, classId) {
+  return state.sharedResources
+    .filter((r) => r.classId === classId)
+    .sort((a, b) => b.at - a.at);
+}
+
+export function sharedResourceById(state, resourceId) {
+  return state.sharedResources.find((r) => r.id === resourceId) || null;
+}
+
+export function chatResourceById(state, resourceId) {
+  if (!resourceId) return null;
+  return sharedResourceById(state, resourceId);
+}
+
+export function addChatMessage(state, text) {
+  const student = currentStudent(state);
+  if (!student) return { error: 'Student profile not found.' };
+  const clean = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return { error: 'Write a message first.' };
+  if (clean.length > 500) return { error: 'Message is too long (max 500 characters).' };
+  let id;
+  do {
+    id = `msg-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
+  } while (state.chatMessages.some((m) => m.id === id));
+  const message = {
+    id,
+    classId: student.classId,
+    studentId: student.id,
+    authorName: student.name,
+    text: clean,
+    resourceId: null,
+    at: Date.now(),
+  };
+  state.chatMessages.push(message);
+  return { message };
+}
+
+export function addSharedResource(state, { type, subject, title, content = '', image = null, fileName = null }) {
+  const student = currentStudent(state);
+  if (!student) return { error: 'Student profile not found.' };
+  if (!RESOURCE_TYPES.includes(type)) return { error: 'Pick a resource type.' };
+  const subj = subjectsForClass(state, student.classId).find((s) => s.name === subject);
+  if (!subj) return { error: 'Pick a subject from your class.' };
+  const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  if (!cleanTitle) return { error: 'Add a title for this resource.' };
+  if (cleanTitle.length > 70) return { error: 'Title is too long (max 70 characters).' };
+  const cleanContent = String(content || '').trim().slice(0, 2000);
+  const hasImage = Boolean(image);
+  if (type === 'Diagram' && !hasImage) return { error: 'Add a diagram image to share.' };
+  if (!cleanContent && !hasImage) return { error: 'Add some notes or a diagram image to share.' };
+  let cleanImage = null;
+  if (hasImage) {
+    if (typeof image !== 'string' || !image.startsWith('data:image/')) {
+      return { error: 'That image could not be used. Try another one.' };
+    }
+    if (image.length > 900000) return { error: 'Image is too large. Try a smaller one.' };
+    cleanImage = image;
+  }
+  let id;
+  do {
+    id = `res-${Date.now().toString(36)}-${Math.floor(Math.random() * 1000)}`;
+  } while (state.sharedResources.some((r) => r.id === id));
+  const now = Date.now();
+  const resource = {
+    id,
+    classId: student.classId,
+    studentId: student.id,
+    authorName: student.name,
+    subject: subj.name,
+    type,
+    title: cleanTitle,
+    content: cleanContent,
+    image: cleanImage,
+    fileName: cleanImage ? String(fileName || 'diagram.jpg').slice(0, 80) : null,
+    at: now,
+  };
+  state.sharedResources.unshift(resource);
+  const label = type === 'Diagram' ? 'diagram' : 'cheat sheet';
+  const text = type === 'Notes' ? `Shared notes: ${cleanTitle}` : `Shared a ${label}: ${cleanTitle}`;
+  let msgId;
+  do {
+    msgId = `msg-${now.toString(36)}-${Math.floor(Math.random() * 1000)}`;
+  } while (state.chatMessages.some((m) => m.id === msgId));
+  const message = {
+    id: msgId,
+    classId: student.classId,
+    studentId: student.id,
+    authorName: student.name,
+    text: text.slice(0, 500),
+    resourceId: resource.id,
+    at: now + 1,
+  };
+  state.chatMessages.push(message);
+  return { resource, message };
 }
 
 export function classStats(state, classId) {

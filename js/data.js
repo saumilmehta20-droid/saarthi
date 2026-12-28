@@ -291,6 +291,112 @@ const DOUBT_SEED = {
   ],
 };
 
+function diagramUri(svg) {
+  return `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(svg)}`;
+}
+
+const ANGLE_DIAGRAM = diagramUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 250"><rect width="480" height="250" rx="18" fill="#f8fafc"/><g stroke="#0f766e" stroke-width="4" stroke-linecap="round"><line x1="40" y1="190" x2="440" y2="190"/><line x1="150" y1="190" x2="360" y2="55"/></g><g fill="#334155" font-family="Arial, sans-serif" font-size="17" font-weight="700"><text x="60" y="225">parallel line 1</text><text x="290" y="225">parallel line 2</text><text x="368" y="72">transversal</text></g><g fill="#b45309" font-family="Arial, sans-serif" font-size="19" font-weight="700"><text x="214" y="176">1</text><text x="228" y="138">2</text><text x="196" y="124">3</text><text x="184" y="172">4</text></g><text x="40" y="36" fill="#0f766e" font-family="Arial, sans-serif" font-size="18" font-weight="700">Angle pairs: 1=3, 2=4, 1+2=180</text></svg>`);
+
+const MIRROR_DIAGRAM = diagramUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 250"><rect width="480" height="250" rx="18" fill="#f8fafc"/><line x1="290" y1="30" x2="290" y2="220" stroke="#475569" stroke-width="6" stroke-linecap="round"/><line x1="215" y1="120" x2="365" y2="120" stroke="#94a3b8" stroke-width="2" stroke-dasharray="7 6"/><g stroke="#0f766e" stroke-width="4" stroke-linecap="round" fill="none"><path d="M95 65 L290 120"/><path d="M290 120 L385 82"/></g><g fill="#0f766e"><circle cx="95" cy="65" r="6"/><path d="M250 108 l22 3 l-16 12z"/><path d="M350 98 l-18 -11 l-2 18z"/></g><g fill="#334155" font-family="Arial, sans-serif" font-size="17" font-weight="700"><text x="300" y="54">mirror</text><text x="58" y="52">incident ray</text><text x="365" y="56">reflected ray</text><text x="304" y="146">normal</text><text x="150" y="155">i</text><text x="296" y="168">r</text></g><text x="40" y="36" fill="#0f766e" font-family="Arial, sans-serif" font-size="18" font-weight="700">Plane mirror: angle i = angle r</text></svg>`);
+
+const PROJECTILE_DIAGRAM = diagramUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 250"><rect width="480" height="250" rx="18" fill="#f8fafc"/><g stroke="#94a3b8" stroke-width="2"><line x1="45" y1="205" x2="445" y2="205"/><line x1="45" y1="205" x2="45" y2="35"/></g><path d="M55 205 Q 250 35 430 205" fill="none" stroke="#0f766e" stroke-width="4" stroke-dasharray="9 7"/><g stroke="#b45309" stroke-width="4" stroke-linecap="round" fill="none"><path d="M55 205 L150 92"/><path d="M128 118 L150 92 L120 100"/></g><g fill="#334155" font-family="Arial, sans-serif" font-size="17" font-weight="700"><text x="156" y="96">u</text><text x="258" y="122">highest point: v=0</text><text x="385" y="232">range R</text><text x="58" y="226">launch</text><text x="58" y="52">vertical</text></g><text x="40" y="34" fill="#0f766e" font-family="Arial, sans-serif" font-size="18" font-weight="700">Projectile: horizontal speed stays u cos</text></svg>`);
+
+const TIR_DIAGRAM = diagramUri(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 250"><rect width="480" height="250" rx="18" fill="#f8fafc"/><rect x="40" y="120" width="400" height="100" rx="10" fill="#dbeafe"/><line x1="40" y1="120" x2="440" y2="120" stroke="#0f766e" stroke-width="4"/><line x1="240" y1="45" x2="240" y2="225" stroke="#94a3b8" stroke-width="2" stroke-dasharray="7 6"/><g stroke="#b45309" stroke-width="4" stroke-linecap="round" fill="none"><path d="M105 180 L240 120"/><path d="M240 120 L375 57"/></g><g fill="#b45309"><path d="M195 138 l22 -12 l1 20z"/><path d="M330 82 l-22 5 l12 15z"/></g><g fill="#334155" font-family="Arial, sans-serif" font-size="17" font-weight="700"><text x="64" y="152">denser medium</text><text x="314" y="103">rarer medium</text><text x="252" y="62">normal</text><text x="204" y="108">i</text><text x="252" y="152">i &gt; critical angle</text></g><text x="40" y="34" fill="#0f766e" font-family="Arial, sans-serif" font-size="18" font-weight="700">Total internal reflection: denser to rarer</text></svg>`);
+
+const COMMUNITY_SEED = {
+  school: {
+    '9a': {
+      resources: [
+        { studentId: 'st2', type: 'Cheat sheet', subject: 'Mathematics', title: 'Linear Equations - 5-step cheat sheet', content: '1. Read the problem and name the unknown.\n2. Turn each sentence into an equation.\n3. Collect like terms on both sides.\n4. Do the same operation on both sides.\n5. Substitute the answer back to check.', minutesAgo: 55 },
+        { studentId: 'st6', type: 'Diagram', subject: 'Mathematics', title: 'Angle pairs on parallel lines', content: 'Corresponding angles are equal, alternate interior angles are equal, and co-interior angles add up to 180 degrees.', image: ANGLE_DIAGRAM, fileName: 'angle-pairs.svg', minutesAgo: 240 },
+        { studentId: 'st4', type: 'Notes', subject: 'Science', title: 'Motion: speed, velocity and acceleration', content: 'Speed = distance / time.\nVelocity = displacement / time (with direction).\nAcceleration = change in velocity / time.\nConstant velocity means zero acceleration.', minutesAgo: 420 },
+      ],
+      messages: [
+        { studentId: 'st2', text: 'I made a quick Linear Equations cheat sheet for tomorrow\'s practice set.', resource: 0, minutesAgo: 54 },
+        { studentId: 'st4', text: 'Thanks Diya! The word-problem steps are so much clearer now.', minutesAgo: 47 },
+        { studentId: 'st6', text: 'Sharing my angle pairs diagram too - useful for Lines & Angles questions.', resource: 1, minutesAgo: 235 },
+        { studentId: 'st3', text: 'Can someone explain Q4 of the practice set after school?', minutesAgo: 88 },
+      ],
+    },
+    '10a': {
+      resources: [
+        { studentId: 'st10', type: 'Cheat sheet', subject: 'Mathematics', title: 'Quadratic Equations - factorise or formula?', content: 'Try factorising first when the numbers are small.\nUse x = (-b +/- sqrt(b^2 - 4ac)) / 2a when factorising is hard.\nCheck the discriminant b^2 - 4ac before you start.', minutesAgo: 150 },
+        { studentId: 'st14', type: 'Diagram', subject: 'Science', title: 'Ray diagram: plane mirror reflection', content: 'The angle of incidence equals the angle of reflection. The image is virtual, erect and the same size as the object.', image: MIRROR_DIAGRAM, fileName: 'mirror-reflection.svg', minutesAgo: 330 },
+      ],
+      messages: [
+        { studentId: 'st10', text: 'Quick quadratic cheat sheet is up - factorise vs formula in one card.', resource: 0, minutesAgo: 148 },
+        { studentId: 'st15', text: 'The discriminant tip saved me on the last numerical.', minutesAgo: 132 },
+        { studentId: 'st14', text: 'Posted a mirror ray diagram for the Light chapter.', resource: 1, minutesAgo: 328 },
+      ],
+    },
+  },
+  college: {
+    bsc1: {
+      resources: [
+        { studentId: 'st2', type: 'Cheat sheet', subject: 'Mathematics', title: 'Derivatives - quick rules', content: 'd/dx x^n = n x^(n-1)\nd/dx sin x = cos x\nd/dx cos x = -sin x\nd/dx (u v) = u dv + v du\nAt a point: differentiate first, then substitute.', minutesAgo: 70 },
+        { studentId: 'st6', type: 'Diagram', subject: 'Physics', title: 'Projectile motion - velocity components', content: 'Horizontal velocity stays u cos(theta). Vertical velocity becomes zero at the highest point.', image: PROJECTILE_DIAGRAM, fileName: 'projectile-components.svg', minutesAgo: 260 },
+        { studentId: 'st4', type: 'Notes', subject: 'Mathematics', title: 'Limits: what to try when you get 0/0', content: '1. Factorise and cancel common factors.\n2. Multiply by the conjugate if there is a square root.\n3. Simplify, then substitute again.', minutesAgo: 390 },
+      ],
+      messages: [
+        { studentId: 'st2', text: 'Shared a Derivatives quick-rules cheat sheet before the quiz.', resource: 0, minutesAgo: 69 },
+        { studentId: 'st8', text: 'The product rule reminder is exactly what I needed.', minutesAgo: 58 },
+        { studentId: 'st6', text: 'Here is my projectile motion diagram with the velocity components.', resource: 1, minutesAgo: 258 },
+        { studentId: 'st3', text: 'Anyone else stuck on the 0/0 limits? Let us compare steps.', minutesAgo: 110 },
+      ],
+    },
+    bsc3: {
+      resources: [
+        { studentId: 'st10', type: 'Cheat sheet', subject: 'Mathematics', title: 'Integration formulas - one page', content: 'integral x^n dx = x^(n+1)/(n+1) + C\nintegral 1/x dx = ln|x| + C\nintegral e^x dx = e^x + C\nIntegration by parts: integral u dv = uv - integral v du', minutesAgo: 180 },
+        { studentId: 'st14', type: 'Diagram', subject: 'Physics', title: 'Total internal reflection ray diagram', content: 'Light going from a denser to a rarer medium reflects back inside when the angle of incidence is greater than the critical angle.', image: TIR_DIAGRAM, fileName: 'total-internal-reflection.svg', minutesAgo: 360 },
+      ],
+      messages: [
+        { studentId: 'st10', text: 'Integration formulas cheatsheet - one page for the whole unit.', resource: 0, minutesAgo: 178 },
+        { studentId: 'st12', text: 'Saving this for the ODE practice set too.', minutesAgo: 165 },
+        { studentId: 'st14', text: 'Made a TIR ray diagram for Optics revision.', resource: 1, minutesAgo: 358 },
+      ],
+    },
+  },
+};
+
+export function createCommunitySeed(type, students = [], now = Date.now()) {
+  const byId = Object.fromEntries((students || []).map((s) => [s.id, s.name]));
+  const defs = COMMUNITY_SEED[type] || {};
+  const sharedResources = [];
+  const chatMessages = [];
+  Object.entries(defs).forEach(([classId, seed]) => {
+    const resIds = [];
+    (seed.resources || []).forEach((r, i) => {
+      const id = `res-${type}-${classId}-${i + 1}`;
+      resIds.push(id);
+      sharedResources.push({
+        id,
+        classId,
+        studentId: r.studentId,
+        authorName: byId[r.studentId] || 'Classmate',
+        subject: r.subject,
+        type: r.type,
+        title: r.title,
+        content: r.content || '',
+        image: r.image || null,
+        fileName: r.fileName || null,
+        at: now - r.minutesAgo * MIN,
+      });
+    });
+    (seed.messages || []).forEach((m, i) => {
+      chatMessages.push({
+        id: `msg-${type}-${classId}-${i + 1}`,
+        classId,
+        studentId: m.studentId,
+        authorName: byId[m.studentId] || 'Classmate',
+        text: m.text,
+        resourceId: m.resource === undefined ? null : resIds[m.resource] || null,
+        at: now - m.minutesAgo * MIN,
+      });
+    });
+  });
+  return { chatMessages, sharedResources };
+}
+
 export function createSeedState(type = 'school') {
   const institutionType = INSTITUTIONS[type] ? type : 'school';
   const inst = INSTITUTIONS[institutionType];
@@ -398,6 +504,8 @@ export function createSeedState(type = 'school') {
     };
   });
 
+  const community = createCommunitySeed(institutionType, students, now);
+
   return {
     version: 2,
     institutionType,
@@ -419,5 +527,7 @@ export function createSeedState(type = 'school') {
     aiStats: { day: localDay(now), byTopic: { ...AI_STATS_SEED[institutionType] } },
     aiUsage: {},
     mistakes: [],
+    chatMessages: community.chatMessages,
+    sharedResources: community.sharedResources,
   };
 }

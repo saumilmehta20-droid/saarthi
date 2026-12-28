@@ -8,10 +8,14 @@ import {
   subjectsForClass,
   activeMistakes,
   resolvedMistakeCount,
+  classChatMessages,
+  classSharedResources,
+  RESOURCE_TYPES,
 } from './store.js';
 import {
   icon,
   esc,
+  avatar,
   subjectTag,
   bar,
   tone,
@@ -273,6 +277,114 @@ export function renderStudentProgress(state) {
   ${history.length
     ? `<div class="stack">${history.map(attemptRow).join('')}</div>`
     : emptyState('chart', 'No attempts yet', 'Finish a practice set to see your history here.')}`;
+}
+
+const RESOURCE_META = {
+  Notes: { icon: 'book', cls: 'res-notes' },
+  Diagram: { icon: 'image', cls: 'res-diagram' },
+  'Cheat sheet': { icon: 'clipboard', cls: 'res-cheat' },
+};
+
+function resourceLabel(type) {
+  if (type === 'Diagram') return 'Diagrams';
+  if (type === 'Cheat sheet') return 'Cheat sheets';
+  return 'Notes';
+}
+
+function chatBubble(message, student, resourceById) {
+  const mine = message.studentId === student.id;
+  const resource = message.resourceId ? resourceById.get(message.resourceId) : null;
+  const meta = resource ? RESOURCE_META[resource.type] || RESOURCE_META.Notes : null;
+  return `<div class="chat-msg ${mine ? 'mine' : ''}">
+    ${avatar(message.authorName, 'avatar-sm')}
+    <div class="chat-body">
+      <span class="chat-meta">${mine ? 'You' : esc(message.authorName)} · ${timeAgo(message.at)}</span>
+      <div class="chat-bubble">
+        <span>${esc(message.text)}</span>
+        ${resource
+          ? `<button type="button" class="chat-resource" data-action="open-resource" data-id="${esc(resource.id)}">
+              <span class="chat-resource-icon">${icon(meta.icon, 17)}</span>
+              <span class="grow"><strong>${esc(resource.title)}</strong><small>${esc(resource.type)} · ${esc(resource.subject)} · tap to view</small></span>
+              ${icon('chevronRight', 15)}
+            </button>`
+          : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function resourceCard(resource) {
+  const meta = RESOURCE_META[resource.type] || RESOURCE_META.Notes;
+  return `<article class="card resource-card">
+    <div class="row between gap8">
+      <span class="res-type ${meta.cls}">${icon(meta.icon, 13)} ${esc(resource.type)}</span>
+      <span class="muted small">${timeAgo(resource.at)}</span>
+    </div>
+    <div>
+      <h3 class="resource-title">${esc(resource.title)}</h3>
+      <p class="meta">${esc(resource.authorName)} · ${esc(resource.subject)}</p>
+    </div>
+    ${resource.image
+      ? `<button type="button" class="resource-thumb" data-action="open-resource" data-id="${esc(resource.id)}" aria-label="Open ${esc(resource.title)}">
+          <img src="${esc(resource.image)}" alt="${esc(resource.title)}" loading="lazy">
+        </button>`
+      : ''}
+    ${resource.content ? `<p class="resource-snippet">${esc(resource.content)}</p>` : ''}
+    <div class="row gap8">
+      <button type="button" class="btn btn-soft btn-sm grow" data-action="open-resource" data-id="${esc(resource.id)}">${icon('book', 15)} Open</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="resource-discuss" data-id="${esc(resource.id)}">${icon('chat', 15)} Discuss</button>
+    </div>
+  </article>`;
+}
+
+export function renderStudentCommunity(state, ui) {
+  const student = currentStudent(state);
+  const cls = classById(state, student.classId);
+  const className = cls?.name || 'Your class';
+  const classmates = state.students.filter((s) => s.classId === student.classId);
+  const tab = ui.classTab === 'resources' ? 'resources' : 'chat';
+  const messages = classChatMessages(state, student.classId);
+  const resources = classSharedResources(state, student.classId);
+  const resourceById = new Map(resources.map((r) => [r.id, r]));
+  const filter = ['All', ...RESOURCE_TYPES].includes(ui.resourceFilter) ? ui.resourceFilter : 'All';
+  const shown = filter === 'All' ? resources : resources.filter((r) => r.type === filter);
+  const countFor = (value) => (value === 'All' ? resources.length : resources.filter((r) => r.type === value).length);
+  const filters = `<div class="chip-row resource-filters">
+    ${['All', ...RESOURCE_TYPES].map((value) => `<button type="button" class="chip ${filter === value ? 'chip-active' : ''}" data-action="resource-filter" data-filter="${esc(value)}">${esc(value === 'All' ? 'All' : resourceLabel(value))} ${countFor(value)}</button>`).join('')}
+  </div>`;
+
+  const chatHtml = `<article class="card chat-card">
+    <div class="chat-top">
+      <span class="chat-class">${icon('users', 15)} ${esc(className)} group</span>
+      <span class="muted small">${classmates.length} classmate${classmates.length === 1 ? '' : 's'}</span>
+    </div>
+    <div class="chat-thread" id="chat-thread">
+      ${messages.length
+        ? messages.map((m) => chatBubble(m, student, resourceById)).join('')
+        : `<div class="chat-empty">${icon('chat', 24)}<strong>Start the conversation</strong><p class="small">Ask your class a question or share something helpful.</p></div>`}
+    </div>
+    <form id="chat-form" class="chat-form" novalidate>
+      <button type="button" class="btn btn-soft chat-attach" data-action="open-resource-share" aria-label="Share a resource">${icon('image', 18)}</button>
+      <input type="text" name="text" placeholder="Message ${esc(className)}..." maxlength="500" autocomplete="off" aria-label="Message class">
+      <button type="submit" class="btn btn-primary chat-send" aria-label="Send message">${icon('send', 18)}</button>
+    </form>
+    <p class="chat-privacy">${icon('shield', 12)} Only students in ${esc(className)} can see this chat.</p>
+  </article>`;
+
+  const resourcesHtml = `<div class="stack">
+    ${filters}
+    ${shown.length
+      ? `<div class="stack">${shown.map(resourceCard).join('')}</div>`
+      : emptyState('image', filter === 'All' ? 'No shared resources yet' : `No ${resourceLabel(filter).toLowerCase()} yet`, 'Share your notes, a diagram or a cheat sheet with your class.')}
+  </div>`;
+
+  return `
+  ${pageHead('Classmates', `${className} · talk with classmates and share resources`, `<button type="button" class="btn btn-primary btn-sm" data-action="open-resource-share">${icon('plus', 15)} Share</button>`)}
+  <div class="segmented segmented-block community-tabs" role="tablist">
+    <button type="button" class="seg-btn ${tab === 'chat' ? 'active' : ''}" data-action="class-tab" data-tab="chat">${icon('chat', 15)} Class chat${messages.length ? ` · ${messages.length}` : ''}</button>
+    <button type="button" class="seg-btn ${tab === 'resources' ? 'active' : ''}" data-action="class-tab" data-tab="resources">${icon('book', 15)} Resources${resources.length ? ` · ${resources.length}` : ''}</button>
+  </div>
+  ${tab === 'chat' ? chatHtml : resourcesHtml}`;
 }
 
 export function renderQuiz(state, ui) {
